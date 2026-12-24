@@ -67,6 +67,13 @@ main { min-width: 0; --gap: clamp(24px, 4.4vw, 85px) }
 .preset-list { padding: 8px 0 8px 24px; line-height: 1.8 }
 .preset-list li + li { margin-top: 8px }
 .template-form { margin-top: 16px }
+.change-line { background: #f6f8f4; border: 1px solid #dce7dd; padding: 14px; margin: 12px 0; border-radius: 10px }
+.change-line .section-title { margin-bottom: 0 }
+.change-line .remove { margin-left: auto }
+.change-line .form-grid { align-items: start }
+#modal-body .change-line select, #modal-body .change-line input { margin: 5px 0 0 }
+.fee-total { color: var(--teal); font-size: 17px }
+.quote-text { line-height: 1.85; padding: 16px; background: #f5f9f4; border-radius: 12px }
 .action svg { width: 20px }
 .demo { white-space: nowrap; color: #205d4e; background: #e5efe4 }
 .demo:hover { background: #d3e8d1 }

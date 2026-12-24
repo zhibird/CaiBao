@@ -1,5 +1,6 @@
 import {protocol as p} from './protocol.mjs';
 import {checkOriginal, checkPublicName} from './publication.mjs';
+import {validateChangeHistory} from './changes.mjs';
 
 export const MAX_BOOK_BYTES = 8 * 1024 * 1024;
 
@@ -99,6 +100,7 @@ export async function parseBook(raw) {
   let book;
   try { book = JSON.parse(raw); } catch { throw new Error('无法读取私有存档，请选择完整的 .caibao.json 文件。'); }
   const fields = ['format', 'draft', 'privateNotes', 'next', 'releases'];
+  if (book && Object.hasOwn(book, 'changes')) fields.push('changes');
   if (book && Object.hasOwn(book, 'taskOwner')) {
     fields.push('taskOwner');
     p.require(typeof book.taskOwner === 'string' && /^[0-9a-f]{64}$/.test(book.taskOwner), '存档中的账号标识不正确。');
@@ -127,6 +129,7 @@ export async function parseBook(raw) {
       ids.add(reply.id);
     }
   }
+  validateChangeHistory(book);
   serializeBook(book);
   return book;
 }
@@ -190,6 +193,9 @@ export function handoffText(book, index = book.releases.length - 1) {
     sections.push(`以下反馈来自上一版 V${feedbackSource.envelope.manifest.version}，请核对哪些仍需处理。当前草稿尚未验收。`);
   }
   if (feedbackSource?.feedback.length > 1) sections.push('已保留多份反馈，若意见冲突请先询问。');
+  if (book.changes?.some(c => feedbackSource?.feedback.some(reply => reply.id === c.replyId))) {
+    sections.push('这版反馈已整理变更单。先向我核实确认范围，未经确认的追加项和待澄清项先不要执行。');
+  }
   if (requests.length) sections.push('修改与反馈\n' + requests.join('\n'));
   if (pending.length) sections.push('仍待确认\n' + pending.join('\n'));
   if (!row?.feedback.length) sections.push((row ? '尚无本版反馈。验收要求' : '当前草稿的验收要求') + '\n' + data.checks.map(v => '- ' + v).join('\n'));

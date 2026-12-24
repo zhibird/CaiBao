@@ -7,6 +7,9 @@ import {reviewPage} from './review.mjs';
 import {deliveryZip, MAX_PACK_BYTES} from './archive.mjs';
 import {example} from './example.mjs';
 import {
+  scopes, MAX_ITEMS, parseFee, totalFee, yuan, suggestChanges, withChanges, changeDocument, changePage,
+} from './changes.mjs';
+import {
   presets, makeTemplate, readTemplate, applyTemplate, blankPortable, studioHtml, TEMPLATE_LIMIT,
 } from './templates.mjs';
 
@@ -186,6 +189,7 @@ $('guide').onclick = () => dialog('怎样完成一次交付', [
   el('h3', '1　整理文件'), el('p', '填写项目和验收要求，选择交给对方的原件。也可以先试用示例。'),
   el('h3', '2　分开保存'), el('p', '把 ZIP 给客户，私有存档留给自己。客户解压后打开 HTML，选择全部原件核对，再填反馈。若只交付验收单，另发原件。'),
   el('h3', '3　收回反馈'), el('p', '重新打开私有存档，导入客户回传的 JSON。新建下一版时，选择同名文件就能对照内容变化。'),
+  el('p', '需要和客户商量额外工作时，在反馈下打开「变更与报价」。逐条确定范围，手填追加金额，预览后再发确认单。'),
   el('h3', '4　让下个模型接手'), el('p', '在接力草稿里写下一步，核对文字，再复制到你使用的模型。'),
   el('p', '文件和笔记只在本页处理。关页前保存私有存档，文件原件另行保留。指纹用于核对文件内容，反馈人身份需单独确认。', 'hint'),
 ], [button('知道了', () => modal.close(), 'action')]);
@@ -604,9 +608,111 @@ function renderReview() {
       card.append(check);
     });
     if (reply.comment) card.append(el('p', '整体反馈　' + reply.comment));
+    const changes = book.changes?.find(c => c.replyId === reply.id);
+    if (changes || verdict !== 'pass' || reply.comment || reply.results.some(v => v.note)) {
+      const actions = el('div', '', 'button-row');
+      if (changes) actions.append(el('span', '追加报价 ¥' + yuan(totalFee(changes)) + ' · 待确认', 'minor'));
+      actions.append(button(changes ? '查看变更单' : '变更与报价', () => changes ?
+        perform(() => previewChanges(row, reply, changes)) : editChanges(row, reply)));
+      card.append(actions);
+    }
     list.append(card);
   }
 }
+function editChanges(row, reply, saved = suggestChanges(reply)) {
+  const container = el('div'), timing = el('textarea');
+  const amount = el('strong', '', 'fee-total');
+  amount.setAttribute('aria-live','polite');
+  timing.rows = 2; timing.maxLength = 480; timing.value = saved.timing;
+  timing.placeholder = '例如，范围确认后 3 个工作日交付测试版';
+  const editors = [];
+  const add = button('＋ 添加变更项', () => addItem({description:'',scope:'ask',fen:0}), 'text');
+  const totalBar = el('div', '', 'section-title');
+  totalBar.append(add, amount);
+  const update = () => {
+    add.disabled = editors.length >= MAX_ITEMS;
+    editors.forEach((entry,i) => {
+      entry.label.textContent = '变更 ' + (i+1);
+      entry.remove.hidden = editors.length === 1;
+    });
+    try {
+      const sum = editors.reduce((n, e) => n + e.fee(), 0);
+      amount.textContent = '合计 ¥' + yuan(sum);
+    } catch {amount.textContent = '请补全金额';}
+  };
+  function addItem(item) {
+    if (editors.length >= MAX_ITEMS) return;
+    const block = el('div', '', 'change-line');
+    const header = el('div', '', 'section-title');
+    const label = el('b'), description = el('textarea'), scope = el('select'), price = el('input');
+    description.rows = 2; description.maxLength = 600; description.value = item.description;
+    description.setAttribute('aria-label', '变更内容');
+    description.placeholder = '写清要交付的具体内容';
+    for (const [key,text] of Object.entries(scopes)) scope.add(new Option(text,key));
+    scope.value = item.scope;
+    price.inputMode = 'decimal'; price.maxLength = 10; price.placeholder = '0.00';
+    price.value = item.fen ? yuan(item.fen) : '';
+    const fee = () => scope.value === 'extra' ? parseFee(price.value) : 0;
+    const priceField = labelled('追加金额（元）', price);
+    priceField.hidden = item.scope !== 'extra';
+    const remove = button('×', () => {
+      if (editors.length <= 1) return;
+      editors.splice(editors.indexOf(editor),1); block.remove(); update();
+    }, 'remove');
+    remove.setAttribute('aria-label','移除变更项');
+    const editor = {label, remove, fee, read() {
+      const text = description.value.trim();
+      if (!text) {description.focus(); throw new Error('请填写变更内容。');}
+      try {return {description:text, scope:scope.value, fen:fee()};}
+      catch (error) {price.focus(); throw error;}
+    }};
+    editors.push(editor);
+    scope.onchange = () => {priceField.hidden = scope.value !== 'extra'; update();};
+    price.oninput = update;
+    header.append(label,remove);
+    const grid = el('div','','form-grid');
+    grid.append(labelled('处理方式',scope),priceField);
+    block.append(header,description,grid);
+    container.append(block); update();
+    if (modal.open) description.focus();
+  }
+  for (const item of saved.items) addItem(item);
+  const save = () => perform(async () => {
+    const changes = {replyId:reply.id, items:editors.map(e => e.read()), timing:timing.value.trim()};
+    const nextBook = withChanges(book,changes);
+    serializeBook(nextBook);
+    book = nextBook; mark(); renderReview();
+    await previewChanges(row, reply, changes);
+  });
+  dialog('变更与报价 · V' + row.envelope.manifest.version, [
+    el('p', '已带入标为「需修改」的意见。请逐项改写成对外说明，确认范围和费用。草稿仅在保存并预览后记入项目。', 'hint'),
+    container, totalBar, labelled('交付安排（选填）',timing),
+  ], [button('取消', () => modal.close()), button('保存并预览', save, 'action')]);
+}
+
+async function previewChanges(row, reply, changes) {
+  const doc = await changeDocument(row, changes);
+  const copy = async () => {
+    try {await navigator.clipboard.writeText(doc.text); hint.textContent = '已复制，请核对后再发给对方。';}
+    catch {
+      const range = document.createRange(); range.selectNodeContents(content);
+      const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      hint.textContent = '已选中确认单，请手动复制。';
+    }
+  };
+  const publish = () => {
+    const filename = `变更确认单-${slug(doc.project)}-V${row.envelope.manifest.version}-${doc.id.slice(0,10)}.html`;
+    download(new Blob([changePage(doc)],{type:'text/html;charset=utf-8'}), filename);
+    hint.textContent = '已生成确认单。请单独发给对方核对，再保存更新后的私有存档。';
+  };
+  const content = el('p',doc.text,'quote-text');
+  const hint = el('p', '以上是客户可见内容。报价尚待对方确认。关闭项目之前请保存私有存档。', 'hint');
+  dialog('预览变更确认单', [content,hint], [
+    button('继续编辑', () => editChanges(row, reply, changes)),
+    button('复制给客户', copy), button('下载确认单', publish,'action'),
+  ]);
+}
+
 $('review-version').onchange = () => {
   selected = Number($('review-version').value);
   renderReview(); renderVersions();
