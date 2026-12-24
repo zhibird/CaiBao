@@ -4,10 +4,21 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Scope
 
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.db.session import init_db
+
+
+class WebAssets(StaticFiles):
+    """ES modules need a JavaScript MIME type regardless of OS associations."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 206) and path.endswith((".mjs", ".js")):
+            response.headers["content-type"] = "text/javascript; charset=utf-8"
+        return response
 
 
 class UTF8JSONResponse(JSONResponse):
@@ -78,7 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router, prefix=settings.api_prefix)
 
     web_dir = Path(__file__).resolve().parent / "web"
-    app.mount("/web", StaticFiles(directory=web_dir), name="web")
+    app.mount("/web", WebAssets(directory=web_dir), name="web")
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     def serve_frontend() -> FileResponse:

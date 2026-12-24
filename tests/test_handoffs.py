@@ -12,6 +12,18 @@ from tests.auth_helpers import register_workspace_user, register_workspace_user_
 URL = "/api/v1/companion/handoffs"
 
 
+def test_browser_entry_points_have_portable_module_types(client, monkeypatch):
+    import mimetypes
+
+    for ext in (".js", ".mjs"):
+        monkeypatch.setitem(mimetypes.types_map, ext, "text/plain")
+    for path in ("/web/companion.js", "/web/delivery/main.mjs", "/web/companion-state.mjs"):
+        asset = client.get(path)
+        assert asset.status_code == 200
+        assert asset.headers["content-type"].startswith("text/javascript")
+    assert client.get("/web/missing.mjs").status_code == 404
+
+
 def test_brief_is_owner_scoped_read_only_and_omits_private_runtime_payloads(client):
     assert client.get(URL).status_code == 401
     team, user = register_workspace_user(client, prefix="handoff", display_name="交付人")

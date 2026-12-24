@@ -120,6 +120,9 @@ namespace CaiBao {
                 if (closing) return;
                 var core = pet.CoreWebView2;
                 Secure(core, true);
+#if SMOKE
+                await ObserveTest(core);
+#endif
                 core.WebMessageReceived += PetMessage;
                 core.ProcessFailed += (s, a) => {
                     if (!closing && a.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
@@ -272,6 +275,9 @@ namespace CaiBao {
                 if (closing || !workspaces.Contains(window)) return;
                 var core = view.CoreWebView2;
                 Secure(core, false);
+#if SMOKE
+                await ObserveTest(core);
+#endif
                 core.WebMessageReceived += (s, a) => {
                     Uri doc;
                     if (!Local(a.Source, out doc) || doc.AbsolutePath != "/delivery") return;

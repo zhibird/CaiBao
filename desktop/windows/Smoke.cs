@@ -39,8 +39,30 @@ namespace CaiBao {
             throw new TimeoutException(message);
         }
 
-        private static Task WaitFor(CoreWebView2 core, string expression) {
-            return WaitUntil(async () => (await core.ExecuteScriptAsync("Boolean(" + expression + ")")) == "true", expression);
+        private async Task ObserveTest(CoreWebView2 core) {
+            core.NavigationCompleted += (s, e) => {
+                TraceTest("nav " + e.HttpStatusCode + " " + e.WebErrorStatus);
+            };
+            core.WebResourceResponseReceived += (s, e) => {
+                Uri url;
+                if (e.Response.StatusCode >= 400 && e.Response.StatusCode != 401 && Local(e.Request.Uri, out url))
+                    TraceTest("HTTP " + e.Response.StatusCode + " " + url.AbsolutePath);
+            };
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
+              window.testErrors=[];
+              addEventListener('error', e=>testErrors.push(String(e.message || e.target?.tagName || 'load')+' '+(e.lineno||0)), true);
+              addEventListener('unhandledrejection',e=>testErrors.push(String(e.reason?.name || 'promise')));");
+        }
+
+        private async Task WaitFor(CoreWebView2 core, string expression) {
+            for (int i=0; i<125; i++) {
+                if (await core.ExecuteScriptAsync("Boolean(" + expression + ")") == "true") return;
+                await Task.Delay(100);
+            }
+            TraceTest(await core.ExecuteScriptAsync(@"[location.pathname,document.readyState,
+                document.title,document.body?.className,typeof window.chrome?.webview?.postMessage,
+                document.querySelectorAll('script').length,window.testErrors?.slice(0,3)]"));
+            throw new TimeoutException(expression);
         }
 
         private async Task Shot(CoreWebView2 core, string name) {
