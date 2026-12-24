@@ -5,6 +5,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.agent import AgentExecutionReceipt
+from app.schemas.task_plan import AgentTaskPlan
+
 
 CompanionEmotion = Literal["idle", "happy", "curious", "focused", "sleepy", "concerned"]
 CompanionActivity = Literal["idle", "thinking", "waiting", "sleeping", "error"]
@@ -47,6 +50,19 @@ class CompanionBackend(BaseModel):
     reason: str
     model: str | None = None
     demo_mode: bool = False
+
+
+class CompanionHandoff(BaseModel):
+    """A private, read-only task brief. No action, approval or conversation payloads."""
+
+    run_id: str
+    task: str
+    status: str
+    created_at: datetime
+    backend: CompanionBackendId | None
+    model: str | None
+    execution_receipt: AgentExecutionReceipt | None
+    task_plan: AgentTaskPlan | None
 
 
 class CompanionProfile(BaseModel):
