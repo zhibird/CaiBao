@@ -3002,4 +3002,6 @@ class AgentService:
         return decoded if isinstance(decoded, list) else []
 
     def _elapsed_ms(self, started: float) -> int:
-        return max(0, int((time.perf_counter() - started) * 1000))
+        # Both run and step latency columns are signed SQL INTEGER. Even a
+        # conditional update that affects zero rows must bind a valid value.
+        return min(2_147_483_647, max(0, int((time.perf_counter() - started) * 1000)))

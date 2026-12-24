@@ -305,6 +305,10 @@ class ConclusionService:
                 updated_at=now,
             )
             self.db.add(existing)
+            # Conclusion stores a scalar FK rather than an ORM relationship.
+            # Insert the note before updating its referring row (immediate FK
+            # checks on PostgreSQL), keeping both changes in this transaction.
+            self.db.flush([existing])
             return existing
 
         existing.source_name = source_name

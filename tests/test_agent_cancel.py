@@ -178,6 +178,14 @@ def test_stop_after_tool_started_frame_prevents_the_actual_handler(client):
         assert executed == []
 
 
+def test_latency_fits_database_even_when_the_clock_has_run_for_months(monkeypatch):
+    monkeypatch.setattr("app.services.agent_service.time.perf_counter", lambda: 9_000_000.0)
+    service = _minimal_service(None)
+    assert service._elapsed_ms(0) == 2_147_483_647
+    assert service._elapsed_ms(8_999_999.5) == 500
+    assert service._elapsed_ms(9_000_001) == 0
+
+
 def test_late_finish_cannot_overwrite_stop_committed_by_another_session(client):
     team_id, user_id, run_id, _ = _queued(client, status="running")
     with SessionLocal() as db:
