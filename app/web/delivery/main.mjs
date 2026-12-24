@@ -59,7 +59,7 @@ modal.addEventListener('cancel', event => { if (busy) event.preventDefault(); })
 function mark(changed = true) {
   dirty = changed;
   $('dirty').hidden = !dirty;
-  if (online) window.chrome?.webview?.postMessage(dirty ? 'unsaved' : 'saved');
+  if (online && window.caibaoDesktop === 'windows') window.chrome.webview.postMessage(dirty ? 'unsaved' : 'saved');
 }
 window.addEventListener('beforeunload', event => {
   if (dirty || busy) { event.preventDefault(); event.returnValue = true; }
@@ -640,7 +640,8 @@ $('to-companion').onclick = () => {
       notify(data.type === 'received' ? '已放入彩宝输入框，尚未发送。' : '原对话正在处理任务或已有草稿，请直接复制。');
     }
   };
-  window.open('/companion#delivery=' + token, '_blank', 'noopener');
+  if (window.caibaoDesktop === 'windows') window.chrome.webview.postMessage('compose:' + token);
+  else window.open('/companion#delivery=' + token, '_blank', 'noopener');
   notify('请在新标签页核对输入框，草稿不会自动发送。');
 };
 window.addEventListener('pagehide', closeBridge);

@@ -165,7 +165,19 @@ namespace CaiBao {
             core.Settings.IsZoomControlEnabled = !isPet;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDefaultContextMenusEnabled = !isPet;
-            core.PermissionRequested += (s, a) => a.State = CoreWebView2PermissionState.Deny;
+            core.PermissionRequested += (s, a) => {
+                // A delivery has two downloads (client ZIP and private notebook).
+                // Each still has to pass DownloadStarting and the native picker.
+                Uri source, requester;
+                bool delivery = !isPet && Local(core.Source, out source) && source.AbsolutePath == "/delivery"
+                    && Local(a.Uri, out requester) &&
+                    a.PermissionKind == CoreWebView2PermissionKind.MultipleAutomaticDownloads;
+                a.SavesInProfile = false;
+                a.State = delivery ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+#if SMOKE
+                TraceTest("permission " + a.PermissionKind + " " + a.State);
+#endif
+            };
             core.NavigationStarting += (s, a) => {
                 Uri url;
                 bool allowed = Local(a.Uri, out url) && WorkspacePage(url);
@@ -184,12 +196,17 @@ namespace CaiBao {
             // or remote documents receive an executable bridge.
             core.FrameNavigationStarting += (s, a) => a.Cancel = true;
             core.DownloadStarting += (s, a) => {
-                if (isPet || !a.DownloadOperation.Uri.StartsWith("blob:" + origin.AbsoluteUri, StringComparison.Ordinal)) {
+                Uri source;
+                var ext = Path.GetExtension(a.ResultFilePath).ToLowerInvariant();
+                if (isPet || !Local(core.Source, out source) || source.AbsolutePath != "/delivery" ||
+                    (ext != ".html" && ext != ".json" && ext != ".zip") ||
+                    !a.DownloadOperation.Uri.StartsWith("blob:" + origin.AbsoluteUri, StringComparison.Ordinal)) {
                     a.Cancel = true;
                     return;
                 }
 #if SMOKE
-                a.ResultFilePath = Path.Combine(dataRoot, "test" + Path.GetExtension(a.ResultFilePath));
+                TraceTest("download " + ext);
+                a.ResultFilePath = Path.Combine(dataRoot, "test" + ext);
                 a.Handled = true;
 #else
                 var wait = a.GetDeferral();
@@ -275,6 +292,7 @@ namespace CaiBao {
                 if (closing || !workspaces.Contains(window)) return;
                 var core = view.CoreWebView2;
                 Secure(core, false);
+                await core.AddScriptToExecuteOnDocumentCreatedAsync("window.caibaoDesktop='windows';");
 #if SMOKE
                 await ObserveTest(core);
 #endif
@@ -285,6 +303,10 @@ namespace CaiBao {
                     try { state = a.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
                     if (state == "unsaved") dirty.Add(window);
                     if (state == "saved") dirty.Remove(window);
+                    Guid transfer;
+                    if (state != null && state.Length == 44 && state.StartsWith("compose:", StringComparison.Ordinal)
+                        && Guid.TryParseExact(state.Substring(8), "D", out transfer))
+                        OpenPath("/companion#delivery=" + transfer.ToString("D"));
                 };
                 core.DocumentTitleChanged += (s, e) => window.Title = core.DocumentTitle;
                 core.Navigate(target.AbsoluteUri);

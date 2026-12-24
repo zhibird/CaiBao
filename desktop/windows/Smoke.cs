@@ -102,7 +102,9 @@ namespace CaiBao {
             await WaitFor(view, "document.querySelector('#modal-actions .action')");
             await view.ExecuteScriptAsync("document.querySelector('#modal-actions .action').click()");
             await WaitUntil(() => Task.FromResult(File.Exists(Path.Combine(dataRoot, "test.zip"))), "ZIP download");
+            await WaitFor(view, "document.querySelector('#modal-actions .action')?.textContent==='保存私有存档'");
             await view.ExecuteScriptAsync("document.querySelector('#modal-actions .action').click()");
+            await WaitFor(view, "document.querySelector('#modal-actions .action')?.textContent==='已保存，继续'");
             await WaitUntil(() => Task.FromResult(File.Exists(Path.Combine(dataRoot, "test.json")) && dirty.Count == 1), "private snapshot");
             await view.ExecuteScriptAsync("document.querySelector('#modal-actions .action').click()");
             await WaitUntil(() => Task.FromResult(dirty.Count == 0), "save confirmation");
