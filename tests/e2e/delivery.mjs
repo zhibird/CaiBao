@@ -16,7 +16,12 @@ const offline = path.join(folder, '彩宝交付本.html');
 execFileSync(python, ['scripts/build_delivery.py', '--out', offline]);
 const browser = await chromium.launch({executablePath:process.env.CAIBAO_CHROMIUM_EXECUTABLE || undefined});
 const faults = [];
-const shot = (page, file) => page.screenshot({path:path.join(screenshots, file + '.png'), fullPage:true});
+const shot = async (page, file) => {
+  if (!process.env.CAIBAO_QA_SCREENSHOT_DIR) return;
+  await page.evaluate(() => document.fonts.ready.then(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))));
+  await page.screenshot({path:path.join(screenshots, file + '.png'), fullPage:true, style:'#toast{display:none!important}'});
+};
 const save = async (page, trigger, name) => {
   const [file] = await Promise.all([page.waitForEvent('download'), trigger.click()]);
   const target = path.join(folder, name || file.suggestedFilename());
@@ -35,13 +40,14 @@ async function width(page, w) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'overflow at ' + w);
 }
 try {
-  const maker = await browser.newPage({viewport:{width:1366,height:910}, offline:true});
+  const maker = await browser.newPage({viewport:{width:1366,height:1120}, offline:true});
   inspect(maker);
   await maker.goto(pathToFileURL(offline).href);
   assert.equal(await maker.locator('#connect').isVisible(), false);
   await maker.locator('#sample').click();
   await maker.getByText('报名明细.csv', {exact:true}).waitFor();
   for (const w of [320, 390, 740, 768, 960, 1366]) await width(maker, w);
+  await maker.setViewportSize({width:1366,height:1070});
   await shot(maker, '01-delivery');
   await maker.locator('#preview').click();
   const zip = await save(maker, maker.getByRole('button', {name:/导出 ZIP/}), 'sample.zip');
@@ -94,9 +100,10 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   await customer.locator('#download').click();
   assert.match(await customer.locator('#status').innerText(), /第 2 项/);
   await customer.locator('#checks textarea').last().fill('请加一列候补人数');
-  await customer.locator('#comment').fill('<img onerror="alert(1)" src="/fake">');
   for (const w of [320,390,768,1000]) await width(customer,w);
+  await customer.setViewportSize({width:960,height:1650});
   await shot(customer, '02-customer');
+  await customer.locator('#comment').fill('<img onerror="alert(1)" src="/fake">');
   const feedback = await save(customer, customer.locator('#download'));
   const again = await save(customer, customer.locator('#download'), 'again.json');
   assert.equal(await fs.readFile(again,'utf8'),await fs.readFile(feedback,'utf8'));
@@ -134,8 +141,51 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   assert.equal(await returnPage.locator('.reply').count(),1);
   await width(returnPage,390);
   await shot(returnPage,'05-mobile');
+  const studio = await browser.newPage({viewport:{width:1280,height:920},offline:true});
+  inspect(studio);
+  await studio.goto(pathToFileURL(offline).href);
+  await studio.locator('#project').fill('只属于本项目的客户信息');
+  await studio.locator('#recipient').fill('内部收件人');
+  await studio.locator('#templates').click();
+  await studio.locator('#modal select').selectOption({label:'网站上线'});
+  await studio.getByRole('button',{name:'使用这份模板'}).click();
+  assert.equal(await studio.locator('#checks textarea').count(),4);
+  assert.ok(await studio.locator('#checks textarea').evaluateAll(items =>
+    items.every(el => el.clientHeight >= el.scrollHeight - 1)));
+  await studio.locator('#nav-next').click();
+  await studio.locator('#notes').fill('私有记录不可带出');
+  await studio.locator('#nav-edit').click();
+  await studio.locator('#templates').click();
+  await studio.getByRole('button',{name:'用当前项目制作模板'}).click();
+  await studio.getByLabel('模板名称').fill('作品集交付');
+  await studio.locator('#modal').getByLabel('交付方（选填）').fill('栖野工作室');
+  for (const w of [320,390,1140]) await width(studio,w);
+  await shot(studio,'07-studio');
+  const templateFile = await save(studio,studio.getByRole('button',{name:'导出模板 JSON'}));
+  const custom = await save(studio,studio.getByRole('button',{name:'生成专用交付本'}),'studio.html');
+  for (const source of [templateFile, custom]) {
+    assert.doesNotMatch(await fs.readFile(source, 'utf8'),/只属于本项目的客户信息|内部收件人|私有记录不可带出/);
+  }
+  const fresh = await browser.newPage({offline:true});
+  inspect(fresh);
+  await fresh.goto(pathToFileURL(custom).href);
+  assert.equal(await fresh.locator('#sender').inputValue(),'栖野工作室');
+  assert.equal(await fresh.locator('#recipient').inputValue(),'');
+  assert.equal(await fresh.locator('#project').inputValue(),'');
+  assert.equal(await fresh.locator('#notes').inputValue(),'');
+  assert.equal(await fresh.locator('#checks textarea').count(),4);
+  assert.equal(await fresh.locator('#dirty').isVisible(),false);
+  await fresh.locator('#templates').click();
+  await fresh.locator('#template-file').setInputFiles(templateFile);
+  await fresh.locator('#modal select:has(option:nth-child(6))').waitFor();
+  await fresh.getByRole('button',{name:'编辑这份模板'}).click();
+  await fresh.getByLabel('模板名称').fill('第二份模板');
+  await fresh.locator('#modal').getByLabel('交付方（选填）').fill('松石团队');
+  const cloned = await save(fresh, fresh.getByRole('button',{name:'生成专用交付本'}),'another.html');
+  assert.doesNotMatch(await fs.readFile(cloned,'utf8'),/栖野工作室|作品集交付/);
+  assert.ok(Math.abs((await fs.stat(cloned)).size - (await fs.stat(custom)).size) < 256);
   assert.deepEqual(faults,[]);
-  console.log('OK: offline package, ZIP/CRC and digests, stale files, feedback round trip, two versions, zero HTTP requests');
+  console.log('OK: offline ZIP and feedback round trip, two versions, clean studio templates, zero HTTP requests');
 } catch (error) {
   console.error(faults);
   for (const [n,context] of browser.contexts().entries()) for (const page of context.pages()) await shot(page,'failure-'+n).catch(()=>{});

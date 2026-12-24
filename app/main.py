@@ -9,6 +9,7 @@ from starlette.types import Scope
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.db.session import init_db
+from app.delivery_bundle import portable_notebook
 
 
 class WebAssets(StaticFiles):
@@ -110,6 +111,14 @@ def create_app() -> FastAPI:
                 "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
                 "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
             ),
+        })
+
+    @app.api_route("/delivery/portable", methods=["GET", "HEAD"], include_in_schema=False)
+    def download_notebook() -> Response:
+        return Response(portable_notebook(), media_type="text/html", headers={
+            "Content-Disposition": 'attachment; filename="CaiBao-Delivery.html"',
+            "Cache-Control": "no-cache",
+            "X-Content-Type-Options": "nosniff",
         })
 
     @app.get("/favicon.ico", include_in_schema=False)

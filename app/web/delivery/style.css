@@ -27,7 +27,7 @@ body.processing { cursor: progress }
 button svg, .privacy svg, .reminder svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
 .shell { display: grid; grid-template-columns: 214px minmax(0, 1fr); min-height: 100vh }
 .rail { display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; height: 100dvh; color: #def0e7; background: var(--rail); padding: 26px 18px 21px; min-width: 0 }
-.brand { display: flex; align-items: center; line-height: 1; color: #f8ffea; gap: 9px; padding: 0 8px; margin-bottom: 38px }
+.brand { display: flex; align-items: center; line-height: 1; color: #f8ffea; gap: 9px; padding: 0 8px; margin-bottom: 38px; white-space: nowrap }
 .brand svg { width: 40px; height: 40px; flex: none }
 .brand b { font-size: 21px; letter-spacing: .02em }
 .brand span { font-weight: 500; color: #b3d6c9; padding-left: 10px; border-left: 1px solid #668780; font-size: 14px }
@@ -63,6 +63,10 @@ main { min-width: 0; --gap: clamp(24px, 4.4vw, 85px) }
 .plain { font-weight: 500; color: #4d625a; padding: 8px 9px }
 .action { color: #fff; background: var(--teal); border-color: var(--teal) }
 .action:hover { background: #0a5244 }
+.edit-actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto }
+.preset-list { padding: 8px 0 8px 24px; line-height: 1.8 }
+.preset-list li + li { margin-top: 8px }
+.template-form { margin-top: 16px }
 .action svg { width: 20px }
 .demo { white-space: nowrap; color: #205d4e; background: #e5efe4 }
 .demo:hover { background: #d3e8d1 }
@@ -101,7 +105,8 @@ hr { border: 0; border-top: 1px solid #e5ebe4; margin: 22px 0 }
 .drop:hover, .drop.over { background: #e7f6eb; border-color: var(--teal) }
 .check, .file-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; min-width: 0 }
 .check:first-child { padding-top: 0 }
-.check input { flex: 1 }
+.check textarea { flex: 1; min-width: 0; width: 0; min-height: 42px; resize: vertical; field-sizing: content }
+@supports not (field-sizing:content) { .check textarea { min-height: 68px } }
 .check .num { font-size: 12px; font-weight: 650; color: #4b7867; font-variant-numeric: tabular-nums }
 .close, .remove { border-radius: 8px; font-size: 22px; font-weight: 400; flex-shrink: 0; width: 32px; height: 32px; color: var(--muted) }
 .close:hover, .remove:hover { background: #f9eee7; color: #af523b }
@@ -164,6 +169,9 @@ dialog h2 { font-size: 20px }
 @media (max-width: 1180px) {
   .shell { grid-template-columns: 185px minmax(0,1fr) }
   .rail { padding: 20px 12px }
+  .brand { gap: 6px; padding: 0 4px }
+  .brand b { font-size: 19px }
+  .brand span { padding-left: 7px }
   main { --gap: 24px }
   .columns { gap: 18px }
   .sheet, .ticket-body { padding: 20px }
@@ -182,6 +190,8 @@ dialog h2 { font-size: 20px }
   .heading { margin-bottom: 19px }
 }
 @media (max-width: 740px) {
+  #edit-panel .heading { flex-wrap: wrap }
+  .edit-actions { flex-wrap: wrap; gap: 7px }
   main { --gap: 15px }
   .columns, .split { grid-template-columns: minmax(0,1fr) }
   .rail { display: grid; grid-template-columns: 1fr auto; gap: 9px; padding: 10px 15px }

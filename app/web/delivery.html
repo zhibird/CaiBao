@@ -57,7 +57,10 @@
       <section id="edit-panel" aria-labelledby="edit-title">
         <div class="heading">
           <div><h1 id="edit-title">整理交付</h1><p id="edit-sub">把原件和验收要求打成一个包，客户打开就能核对。</p></div>
-          <button id="sample" class="demo">试用示例 <svg><use href="#arrow"/></svg></button>
+          <div class="edit-actions">
+            <button id="templates" class="outline">验收模板</button>
+            <button id="sample" class="demo">试用示例 <svg><use href="#arrow"/></svg></button>
+          </div>
         </div>
         <div class="columns">
           <div class="sheet">
@@ -171,6 +174,7 @@
 <input id="originals" type="file" multiple hidden>
 <input id="book-file" type="file" accept=".json,application/json" hidden>
 <input id="reply-file" type="file" accept=".json,application/json" hidden>
+<input id="template-file" type="file" accept=".json,application/json" hidden>
 <dialog id="modal" aria-labelledby="modal-title">
   <header class="section-title"><h2 id="modal-title"></h2><button id="close" aria-label="关闭" class="close">×</button></header>
   <div id="modal-body"></div>

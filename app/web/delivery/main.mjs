@@ -6,6 +6,9 @@ import {
 import {reviewPage} from './review.mjs';
 import {deliveryZip, MAX_PACK_BYTES} from './archive.mjs';
 import {example} from './example.mjs';
+import {
+  presets, makeTemplate, readTemplate, applyTemplate, blankPortable, studioHtml, TEMPLATE_LIMIT,
+} from './templates.mjs';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text = '', className = '') => {
@@ -27,7 +30,22 @@ const online = ['https:', 'http:'].includes(location.protocol);
 const modal = $('modal');
 const inputNames = ['project', 'sender', 'recipient', 'summary'];
 const activeDetails = () => book.draft ?? book.releases.at(-1).envelope.manifest;
-let book = newBook();
+let studio = null, startupError = '';
+if (!online && $('studio-preset')) {
+  const raw = $('studio-preset').textContent;
+  if (raw !== 'null') {
+    try {
+      studio = readTemplate(raw);
+      document.title = (studio.sender || studio.name) + ' · 彩宝交付本';
+    } catch (error) { startupError = error.message; }
+  }
+}
+function freshBook() {
+  const fresh = newBook();
+  if (studio) fresh.draft = applyTemplate(fresh.draft, studio);
+  return fresh;
+}
+let book = freshBook();
 let handles = new Map(); // Session-only File objects. Never serialized into a notebook.
 let tab = 'edit', selected = -1, contextIndex = 0, dirty = false, busy = false;
 let demo = false, timer;
@@ -143,7 +161,7 @@ function reset(nextBook, originals = new Map(), isDemo = false) {
   renderEdit();
   go(book.draft ? 'edit' : 'review');
 }
-$('new').onclick = () => confirmReplace(() => reset(newBook()));
+$('new').onclick = () => confirmReplace(() => reset(freshBook()));
 $('open').onclick = () => $('book-file').click();
 $('save').onclick = () => perform(saveBook);
 $('book-file').onchange = async () => {
@@ -159,7 +177,7 @@ $('book-file').onchange = async () => {
   });
 };
 $('sample').onclick = () => confirmReplace(() => perform(async () => {
-  if (demo) return reset(newBook());
+  if (demo) return reset(freshBook());
   const sample = await example();
   reset(sample.book, sample.handles, true);
   notify('示例已填入。可以导出 ZIP，解压后试着给自己发一份反馈。');
@@ -172,9 +190,93 @@ $('guide').onclick = () => dialog('怎样完成一次交付', [
   el('p', '文件和笔记只在本页处理。关页前保存私有存档，文件原件另行保留。指纹用于核对文件内容，反馈人身份需单独确认。', 'hint'),
 ], [button('知道了', () => modal.close(), 'action')]);
 
+async function portableSource() {
+  if (!online) return blankPortable($('studio-shell').textContent, $('studio-entry').getAttribute('src'));
+  // Only request the generic blank program. All personalization runs here.
+  const response = await fetch('/delivery/portable', {credentials:'omit', cache:'no-store'});
+  p.require(response.ok, '暂时无法取得离线版，请稍后重试。');
+  return response.text();
+}
+
+function templateBrowser(custom) {
+  const all = [custom, studio, ...presets].filter(Boolean);
+  const source = el('select');
+  source.setAttribute('aria-label', '选择验收模板');
+  all.forEach((t,i) => source.add(new Option(t.name, i)));
+  const preview = el('ol', '', 'preset-list'), info = el('p', '', 'minor');
+  const get = () => all[Number(source.value)];
+  const show = () => {
+    const current = get();
+    info.textContent = current.sender ? '交付方　' + current.sender : '通用清单 · 按项目约定调整各项要求';
+    preview.replaceChildren(...current.checks.map(v => el('li', v)));
+  };
+  source.onchange = show; show();
+  const use = append => perform(() => {
+    book.draft = applyTemplate(book.draft, get(), append);
+    modal.close(); mark(); renderEdit();
+    notify('已应用「' + get().name + '」。请按本次约定调整验收要求。');
+  });
+  const existing = book.draft?.checks.some(v => v.trim());
+  const actions = [];
+  if (book.draft) {
+    if (existing) actions.push(button('保留并追加', () => use(true)));
+    actions.push(button(existing ? '替换现有清单' : '使用这份模板', () => use(false), 'action'));
+  } else actions.push(button('新建下一版', () => {modal.close(); beginRevision(); templateBrowser(custom);}, 'action'));
+  const options = el('div', '', 'button-row');
+  options.append(
+    button('导入模板', () => $('template-file').click(), 'text'),
+    button('编辑这份模板', () => templateEditor(get()), 'text'),
+    button('用当前项目制作模板', () => templateEditor(activeDetails()), 'text'),
+  );
+  dialog('验收模板', [source, info, preview, options, el('p',
+    book.draft ? '模板只调整验收要求，交付方为空时才会填入。已选文件和其他项目信息会保留。' :
+      '本版已定稿。可导出工作室专用版，也可以先新建一版再套用模板。', 'hint')], actions);
+}
+function labelled(title, field) {
+  const label = el('label', title);
+  label.append(field);
+  return label;
+}
+function templateEditor(data) {
+  const name = el('input'), sender = el('input'), checks = el('textarea');
+  name.value = data.name || ''; name.maxLength = 50;
+  name.placeholder = '例如，品牌网站标准交付';
+  sender.value = data.sender; sender.maxLength = 60;
+  checks.rows = 7; checks.value = data.checks.map(v => v.replace(/[\r\n]+/g, ' ')).join('\n');
+  checks.placeholder = '一行一项，最多 16 项';
+  const form = el('div', '', 'form-grid template-form');
+  const list = labelled('验收要求 · 每行一项', checks);
+  list.className = 'wide';
+  form.append(labelled('模板名称', name), labelled('交付方（选填）', sender), list);
+  const exportTemplate = asPage => perform(async () => {
+    const t = makeTemplate(name.value, sender.value, checks.value.split('\n').filter(v => v.trim()));
+    if (asPage) {
+      const page = studioHtml(await portableSource(), t);
+      download(new Blob([page], {type:'text/html;charset=utf-8'}), '彩宝交付本-' + slug(t.name) + '.html');
+    } else {
+      download(new Blob([JSON.stringify(t, null, 2)], {type:'application/json'}), slug(t.name) + '.template.json');
+    }
+    $('modal-status').hidden = true;
+    hint.textContent = asPage ? '专用版已生成，请在下载目录中打开。每次新建项目都会带上这份清单。' :
+      '模板已生成。可在其他交付本的「验收模板」中导入这份 JSON。';
+  });
+  const hint = el('p', '请删掉客户姓名和项目专属数字。仅上面三项会进入模板。专用版是自带这份模板的离线交付本，新建项目即可复用。', 'hint');
+  dialog('制作工作室模板', [form, hint], [
+    button('导出模板 JSON', () => exportTemplate(false)),
+    button('生成专用交付本', () => exportTemplate(true), 'action'),
+  ]);
+  name.focus();
+}
+$('templates').onclick = () => templateBrowser();
+$('template-file').onchange = () => {
+  const [file] = $('template-file').files;
+  $('template-file').value = '';
+  if (file) perform(async () => templateBrowser(readTemplate(await readJsonFile(file, TEMPLATE_LIMIT))));
+};
+
 function updateSummary() {
   const data = activeDetails();
-  $('project-label').textContent = (demo ? '示例 · ' : '') + (data.project.trim() || '新项目');
+  $('project-label').textContent = (demo ? '示例 · ' : '') + (data.project.trim() || studio?.name || '新项目');
   $('preview-name').textContent = data.project.trim() || '未命名项目';
   $('preview-to').textContent = data.recipient.trim() ? '致 ' + data.recipient : '';
   $('preview-to').hidden = !data.recipient.trim();
@@ -267,7 +369,8 @@ function renderChecks(focus = -1) {
   $('checks').replaceChildren();
   data.checks.forEach((text, i) => {
     const row = el('div', '', 'check');
-    const input = el('input');
+    const input = el('textarea');
+    input.rows = 1;
     input.maxLength = 280;
     input.placeholder = '例如，导出的 CSV 在 Excel 中能正常显示中文';
     input.setAttribute('aria-label', `第 ${i + 1} 条验收要求`);
@@ -275,7 +378,10 @@ function renderChecks(focus = -1) {
     input.readOnly = !book.draft;
     input.oninput = () => {data.checks[i] = input.value; mark(); updateSummary();};
     input.onkeydown = event => {
-      if (event.key === 'Enter' && !event.isComposing && i === data.checks.length - 1) $('add-check').click();
+      if (event.key !== 'Enter' || event.isComposing || event.shiftKey || !book.draft) return;
+      event.preventDefault();
+      if (i === data.checks.length - 1) $('add-check').click();
+      else $('checks').querySelectorAll('textarea')[i + 1].focus();
     };
     row.append(el('span', String(i + 1).padStart(2, '0'), 'num'), input);
     if (book.draft && data.checks.length > 1) {
@@ -458,6 +564,9 @@ function renderReview() {
     return;
   }
   const {manifest: m, digest} = row.envelope;
+  if (!book.draft && selected !== book.releases.length - 1) {
+    $('revise').textContent = '从最新一版 V' + book.releases.length + ' 新建';
+  }
   summary.append(el('h3', m.project),
     el('p', `V${m.version} · ${when(m.issuedAt)} · ${digest.slice(0, 12)}`, 'minor'));
   if (m.summary) summary.append(el('p', m.summary));
@@ -646,6 +755,7 @@ $('to-companion').onclick = () => {
 };
 window.addEventListener('pagehide', closeBridge);
 reset(book);
+if (startupError) notify('工作室模板没有载入。' + startupError, true);
 const target = online && new URLSearchParams(location.hash.slice(1)).get('run');
 if (target && /^[a-zA-Z0-9_-]{1,36}$/.test(target)) {
   history.replaceState(null, '', location.pathname + location.search);

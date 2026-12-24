@@ -93,7 +93,7 @@ namespace CaiBao {
             await WaitUntil(() => Task.FromResult(workspaces.Count == 1 &&
                 ((WebView2)workspaces[0].Content).CoreWebView2 != null), "open delivery");
             var view = ((WebView2)workspaces[0].Content).CoreWebView2;
-            await WaitFor(view, "document.querySelector('#checks input')");
+            await WaitFor(view, "document.querySelector('#checks textarea')");
             await view.ExecuteScriptAsync("document.getElementById('sample').click()");
             await WaitFor(view, "document.querySelector('#preview-files').textContent==='2'");
             await WaitUntil(() => Task.FromResult(dirty.Count == 1), "save guard");

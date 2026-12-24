@@ -12,6 +12,20 @@ from tests.auth_helpers import register_workspace_user, register_workspace_user_
 URL = "/api/v1/companion/handoffs"
 
 
+def test_public_offline_copy_is_the_blank_program(client):
+    from app.delivery_bundle import portable_notebook
+
+    response = client.get("/delivery/portable")
+    assert response.status_code == 200
+    assert response.text == portable_notebook()
+    assert response.headers["content-disposition"].startswith("attachment;")
+    assert "connect-src 'none'" in response.text
+    assert '<script id="studio-preset" type="application/json">null</script>' in response.text
+    assert "__CAIBAO_SHELL__" not in response.text
+    assert 'src="/web/' not in response.text
+    assert client.head("/delivery/portable").content == b""
+
+
 def test_browser_entry_points_have_portable_module_types(client, monkeypatch):
     import mimetypes
 

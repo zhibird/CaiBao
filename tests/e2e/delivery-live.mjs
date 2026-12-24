@@ -90,6 +90,20 @@ try {
   const [snapshot] = await Promise.all([notebook.waitForEvent('download'), notebook.locator('#save').click()]);
   await snapshot.saveAs(output);
   await notebook.getByRole('button',{name:'已保存，继续'}).click();
+  await notebook.locator('#nav-edit').click();
+  await notebook.locator('#templates').click();
+  await notebook.getByRole('button',{name:'编辑这份模板'}).click();
+  await notebook.locator('#modal').getByLabel('交付方（选填）').fill('测试交付团队');
+  const [custom] = await Promise.all([notebook.waitForEvent('download'),
+    notebook.getByRole('button',{name:'生成专用交付本'}).click()]);
+  const appFile = path.join(tmp,'custom.html');
+  await custom.saveAs(appFile);
+  const html = await fs.readFile(appFile, 'utf8');
+  assert.match(html, /测试交付团队/);
+  assert.doesNotMatch(html, /核对本轮交付所需的原件|核实两个数字后询问我/);
+  assert.equal(posts.length, sent);
+  await notebook.locator('#close').click();
+  await notebook.locator('#nav-next').click();
   const changed = await context.request.post(origin + '/api/v1/auth/register', {data:{
     user_id:'other_delivery',display_name:'第二个账号',password:'SampleOnly19!',confirm_password:'SampleOnly19!',
   }});
