@@ -10,8 +10,6 @@ from __future__ import annotations
 import copy
 from contextlib import contextmanager
 import json
-import stat
-import sys
 
 import httpx
 import pytest
@@ -21,6 +19,7 @@ from app.core.config import reload_settings
 from app.services.agent_service import AgentService
 from app.services.llm_service import LLMService
 from app.services.memory_markdown_store import MemoryMarkdownStore
+from tests.cli_fixture import fake_cli_executable
 from tests.auth_helpers import (
     login_existing_user,
     register_workspace_user,
@@ -59,11 +58,7 @@ emit({'type': 'agent_end', 'messages': [message]})
 def continuity_boundary(client, monkeypatch, tmp_path):
     script = tmp_path / "fake_pi.py"
     script.write_text(_PI_PROGRAM, encoding="utf-8")
-    executable = tmp_path / "fake_pi"
-    executable.write_text(
-        f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8",
-    )
-    executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
+    executable = fake_cli_executable(script, monkeypatch)
     capture = tmp_path / "pi-inputs.jsonl"
     behavior = tmp_path / "pi-behavior.json"
     behavior.write_text('{"outcome":"success"}')

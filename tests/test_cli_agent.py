@@ -6,8 +6,6 @@
 """
 
 import json
-import stat
-import sys
 
 import pytest
 
@@ -21,6 +19,7 @@ from app.services.cli_agent_service import (
     create_cli_agent_runner,
 )
 from tests.auth_helpers import register_workspace_user
+from tests.cli_fixture import fake_cli_executable
 
 _FAKE_PI_SCRIPT = r"""
 import json
@@ -109,14 +108,11 @@ main()
 
 
 @pytest.fixture
-def fake_pi_path(tmp_path):
-    """可执行的假 pi：sh wrapper + Python 脚本，路径可直接填进 CLI_AGENT_PI_PATH。"""
+def fake_pi_path(tmp_path, monkeypatch):
+    """可执行的假 pi，路径可直接填进 CLI_AGENT_PI_PATH。"""
     script = tmp_path / "fake_pi_impl.py"
     script.write_text(_FAKE_PI_SCRIPT.strip() + "\n", encoding="utf-8")
-    wrapper = tmp_path / "fake_pi"
-    wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
-    wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    return str(wrapper)
+    return fake_cli_executable(script, monkeypatch)
 
 
 def _make_settings(**overrides) -> Settings:
@@ -371,6 +367,7 @@ class TestPiRunnerIntegration:
         argv_dump = tmp_path / "argv.json"
         # 模拟服务器进程环境里存在的敏感变量（AUTH_JWT_SECRET 之类的替身）。
         monkeypatch.setenv("CAIBAO_FAKE_SECRET", "super-secret-jwt")
+        monkeypatch.setenv("HOME", str(tmp_path))
         runner = PiRunner(_make_settings(
             cli_agent_pi_path=fake_pi_path,
             cli_agent_extra_env_json=json.dumps({

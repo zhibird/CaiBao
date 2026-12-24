@@ -49,6 +49,11 @@ _ENV_ALLOWLIST = (
     "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
     "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
 )
+if os.name == "nt":
+    _ENV_ALLOWLIST += (
+        "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
+        "PATHEXT", "TEMP", "TMP",
+    )
 
 
 @dataclass(frozen=True)
@@ -205,6 +210,8 @@ class BaseCliAgentRunner:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1,
                 env=env,
                 start_new_session=(os.name == "posix"),

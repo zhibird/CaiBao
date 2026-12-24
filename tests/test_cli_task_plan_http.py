@@ -5,9 +5,6 @@ read user files, contact a model, or use an installed agent CLI.
 """
 
 import json
-import shlex
-import stat
-import sys
 
 import pytest
 
@@ -15,6 +12,7 @@ from app.core.config import reload_settings
 from app.db.session import SessionLocal
 from app.models.agent_run import AgentRun
 from tests.auth_helpers import register_workspace_user
+from tests.cli_fixture import fake_cli_executable
 
 
 _FAKE_CLI = r'''
@@ -84,12 +82,7 @@ else:
 def fake_cli_plan_boundary(client, monkeypatch, tmp_path):
     script = tmp_path / "inert_cli.py"
     script.write_text(_FAKE_CLI, encoding="utf-8")
-    executable = tmp_path / "inert_cli"
-    executable.write_text(
-        "#!/bin/sh\nexec " + shlex.quote(sys.executable) + " " + shlex.quote(str(script)) + ' "$@"\n',
-        encoding="utf-8",
-    )
-    executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
+    executable = fake_cli_executable(script, monkeypatch)
     for key, value in {
         "CLI_AGENT_ENABLED": "true", "CLI_AGENT_CODEX_PATH": str(executable),
         "CLI_AGENT_CLAUDE_PATH": str(executable), "CLI_AGENT_WORKSPACE_ROOT": str(tmp_path / "workspaces"),
