@@ -144,7 +144,31 @@ async function signedIn(user) {
       }
     }
     if (conversationId) {await createController().restore(); if (!current()) return;}
+    receiveDeliveryDraft(user);
   } catch (error) {if (current()) throw error;}
+}
+function receiveDeliveryDraft(user) {
+  const token = new URLSearchParams(location.hash.slice(1)).get('delivery');
+  if (!token || !/^[0-9a-f-]{36}$/.test(token) || !window.BroadcastChannel) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  const channel = new BroadcastChannel('caibao.draft.' + token);
+  const generation = identityGeneration;
+  const expire = setTimeout(() => channel.close(), 30000);
+  channel.onmessage = ({data}) => {
+    if (data?.type !== 'draft' || data.user !== user.user_id) return;
+    const ready = generation === identityGeneration && account?.user_id === user.user_id
+      && typeof data.text === 'string' && data.text.trim() && data.text.length <= 4000
+      && !busy && !pendingApproval && !voiceState.active && !$('message').value;
+    if (ready) {
+      $('message').value = data.text;
+      $('message').dispatchEvent(new Event('input', {bubbles:true}));
+      $('message').focus();
+      toast('接力草稿已放入输入框。请先核对内容和执行后端，确认后再发送。');
+    } else toast('对话正在处理任务或已有草稿。可回交付本复制。');
+    channel.postMessage({type:ready ? 'received' : 'blocked'});
+    clearTimeout(expire); channel.close();
+  };
+  channel.postMessage({type:'ready',user:user.user_id});
 }
 async function ensureConversation() {
   if (!conversationId && !conversationPromise) {
@@ -310,6 +334,15 @@ async function inspectTask(runId) {
     const preview = await controller.inspect(runId); if (generation !== previewGeneration) return;
     $('history-title').textContent = preview.task;
     $('history-state').textContent = `${runStatusLabel(preview.run.status)} · 只读记录`;
+    const handoff = document.createElement('button');
+    handoff.type = 'button'; handoff.className = 'message-save-memory';
+    handoff.textContent = '转到交付本 ↗';
+    handoff.onclick = () => {
+      if (generation !== previewGeneration) return;
+      if (desktop) native('openDelivery', {run_id:runId});
+      else window.open('/delivery#run=' + encodeURIComponent(runId), '_blank', 'noopener');
+    };
+    $('history-state').append(' ', handoff);
     renderExecution($('history-execution'),preview.run);
     renderReceipt($('history-receipt'),preview.run);
     renderPlan($('history-plan'),preview.run);

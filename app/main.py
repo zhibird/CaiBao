@@ -90,6 +90,17 @@ def create_app() -> FastAPI:
     def serve_companion() -> FileResponse:
         return FileResponse(web_dir / "companion.html", headers={"Cache-Control": "no-cache"})
 
+    @app.api_route("/delivery", methods=["GET", "HEAD"], include_in_schema=False)
+    def serve_delivery() -> FileResponse:
+        return FileResponse(web_dir / "delivery.html", headers={
+            "Cache-Control": "no-cache",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": (
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            ),
+        })
+
     @app.get("/favicon.ico", include_in_schema=False)
     def serve_favicon() -> Response:
         favicon_path = web_dir / "favicon.ico"

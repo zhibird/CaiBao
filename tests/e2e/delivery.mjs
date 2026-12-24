@@ -1,0 +1,140 @@
+// Real, isolated browser profiles. No user credentials or external services.
+// Run with Node 22+, Playwright and a Python with standard-library zipfile.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {chromium} = createRequire(import.meta.url)('playwright');
+const python = process.env.CAIBAO_TEST_PYTHON || 'python';
+const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'caibao-delivery-'));
+const screenshots = process.env.CAIBAO_QA_SCREENSHOT_DIR || folder;
+await fs.mkdir(screenshots, {recursive: true});
+const offline = path.join(folder, '彩宝交付本.html');
+execFileSync(python, ['scripts/build_delivery.py', '--out', offline]);
+const browser = await chromium.launch({executablePath:process.env.CAIBAO_CHROMIUM_EXECUTABLE || undefined});
+const faults = [];
+const shot = (page, file) => page.screenshot({path:path.join(screenshots, file + '.png'), fullPage:true});
+const save = async (page, trigger, name) => {
+  const [file] = await Promise.all([page.waitForEvent('download'), trigger.click()]);
+  const target = path.join(folder, name || file.suggestedFilename());
+  await file.saveAs(target);
+  assert.equal(await file.failure(), null);
+  return target;
+};
+function inspect(page) {
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', e => faults.push(e.message.slice(0, 250)));
+  page.on('console', event => {if (event.type() === 'error') faults.push(event.text().slice(0, 250));});
+  page.on('request', req => {if (/^https?:/i.test(req.url())) faults.push('unexpected network request');});
+}
+async function width(page, w) {
+  await page.setViewportSize({width:w, height:900});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'overflow at ' + w);
+}
+try {
+  const maker = await browser.newPage({viewport:{width:1366,height:910}, offline:true});
+  inspect(maker);
+  await maker.goto(pathToFileURL(offline).href);
+  assert.equal(await maker.locator('#connect').isVisible(), false);
+  await maker.locator('#sample').click();
+  await maker.getByText('报名明细.csv', {exact:true}).waitFor();
+  for (const w of [320, 390, 740, 768, 960, 1366]) await width(maker, w);
+  await shot(maker, '01-delivery');
+  await maker.locator('#preview').click();
+  const zip = await save(maker, maker.getByRole('button', {name:/导出 ZIP/}), 'sample.zip');
+  await maker.getByText('第 1 版已生成', {exact:true}).waitFor();
+  const book = await save(maker, maker.getByRole('button',{name:'保存私有存档'}), 'private.caibao.json');
+  const originalJson = await fs.readFile(book,'utf8');
+  assert.match(originalJson, /示例内部笔记/);
+  assert.doesNotMatch(originalJson, /A001/);
+  const target = path.join(folder, 'customer');
+  execFileSync(python, ['-c', `
+import sys, zipfile, pathlib, json, hashlib
+with zipfile.ZipFile(sys.argv[1]) as z:
+    assert not z.testzip()
+    assert set(z.namelist()) == {'01-验收单.html','02-文件清单.json','请先阅读.txt','交付文件/报名明细.csv','交付文件/场次汇总.csv'}
+    for name in z.namelist():
+        assert '示例内部笔记'.encode() not in z.read(name)
+    for file in json.loads(z.read('02-文件清单.json'))['manifest']['files']:
+        assert file['digest'] == hashlib.sha256(z.read('交付文件/' + file['name'])).hexdigest()
+    z.extractall(sys.argv[2])
+`, zip, target]);
+
+  const customer = await browser.newPage({viewport:{width:1000,height:1060},offline:true});
+  inspect(customer);
+  await customer.goto(pathToFileURL(path.join(target,'01-验收单.html')).href);
+  await customer.locator('#page').waitFor();
+  const files = ['报名明细.csv','场次汇总.csv'].map(name => path.join(target,'交付文件',name));
+  const pass = customer.locator('input[value=pass]');
+  assert.ok(await pass.first().isDisabled());
+  const bad = Buffer.from(await fs.readFile(files[0])); bad[bad.length - 3] ^= 1;
+  await customer.locator('#originals').setInputFiles([{name:'报名明细.csv',mimeType:'text/csv',buffer:bad}]);
+  await customer.getByText('内容不同',{exact:true}).waitFor();
+  assert.ok(await pass.first().isDisabled());
+  await customer.locator('#originals').setInputFiles(files);
+  await customer.locator('#verify-result.ok').waitFor();
+  await pass.first().check();
+  await customer.locator('#originals').setInputFiles(files[1]);
+  await customer.waitForFunction(() => document.querySelector('input[value=pass]').disabled);
+  assert.ok(!(await pass.first().isChecked()));
+  await customer.locator('#originals').setInputFiles(files);
+  await customer.locator('#verify-result.ok').waitFor();
+  await pass.first().check();
+  await customer.locator('input[value=revise]').last().check();
+  await customer.locator('#reviewer').fill('陈老师');
+  await customer.locator('#download').click();
+  assert.match(await customer.locator('#status').innerText(), /第 2 项/);
+  await customer.locator('#checks textarea').last().fill('请加一列候补人数');
+  await customer.locator('#comment').fill('<img onerror="alert(1)" src="/fake">');
+  for (const w of [320,390,768,1000]) await width(customer,w);
+  await shot(customer, '02-customer');
+  const feedback = await save(customer, customer.locator('#download'));
+  const again = await save(customer, customer.locator('#download'), 'again.json');
+  assert.equal(await fs.readFile(again,'utf8'),await fs.readFile(feedback,'utf8'));
+
+  // Reopen the private snapshot in a fresh context without original handles.
+  const returnPage = await browser.newPage({viewport:{width:1366,height:910},offline:true});
+  inspect(returnPage);
+  await returnPage.goto(pathToFileURL(offline).href);
+  await returnPage.locator('#book-file').setInputFiles(book);
+  await returnPage.locator('#import-reply').click();
+  await returnPage.locator('#reply-file').setInputFiles(feedback);
+  await returnPage.getByText('请加一列候补人数',{exact:true}).waitFor();
+  assert.equal(await returnPage.locator('.reply img').count(),0);
+  await shot(returnPage,'03-feedback');
+  await returnPage.locator('#import-reply').click();
+  await returnPage.locator('#reply-file').setInputFiles(feedback);
+  await returnPage.getByText('这份反馈已经导入过了。',{exact:true}).waitFor();
+  await returnPage.locator('#close').click();
+  await returnPage.locator('#feedback-next').click();
+  assert.match(await returnPage.locator('#prompt').inputValue(), /请加一列候补人数/);
+  await returnPage.locator('#next-step').fill('确认候补名额后再修改');
+  await shot(returnPage,'04-handoff');
+  await returnPage.locator('#nav-review').click();
+  await returnPage.locator('#revise').click();
+  await returnPage.locator('#originals').setInputFiles([{name:'报名明细.csv',mimeType:'text/csv',buffer:bad}]);
+  await returnPage.getByRole('button',{name:'更新草稿'}).click();
+  await returnPage.getByText('已变更',{exact:true}).waitFor();
+  await returnPage.locator('#preview').click();
+  const v2 = await save(returnPage, returnPage.getByRole('button',{name:'仅导出验收单'}));
+  assert.doesNotMatch(await fs.readFile(v2,'utf8'), /请加一列候补人数|陈老师|确认候补名额|示例内部笔记/);
+  await returnPage.locator('#close').click();
+  assert.equal(await returnPage.locator('#review-version').inputValue(),'1');
+  assert.equal(await returnPage.locator('.reply').count(),0);
+  await returnPage.locator('#review-version').selectOption('0');
+  assert.equal(await returnPage.locator('.reply').count(),1);
+  await width(returnPage,390);
+  await shot(returnPage,'05-mobile');
+  assert.deepEqual(faults,[]);
+  console.log('OK: offline package, ZIP/CRC and digests, stale files, feedback round trip, two versions, zero HTTP requests');
+} catch (error) {
+  console.error(faults);
+  for (const [n,context] of browser.contexts().entries()) for (const page of context.pages()) await shot(page,'failure-'+n).catch(()=>{});
+  throw error;
+} finally {
+  await browser.close();
+  await fs.rm(folder,{recursive:true,force:true});
+}

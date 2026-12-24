@@ -70,7 +70,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="在本机启动彩宝")
     parser.add_argument("--port", type=int, default=8000, help="本机端口，0 表示自动选择")
     parser.add_argument("--open", action="store_true", help="就绪后打开浏览器")
-    parser.add_argument("--page", choices=("companion", "workbench"), default="companion")
+    parser.add_argument("--page", choices=("companion", "delivery", "workbench"), default="companion")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("端口应在 0～65535 之间")

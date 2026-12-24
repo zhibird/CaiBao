@@ -127,6 +127,7 @@ final class CaiBaoApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
         menu.addItem(hideItem)
         menu.addItem(.separator())
         menu.addItem(item("打开工作台…", action: #selector(openWorkbench), key: ""))
+        menu.addItem(item("打开交付本…", action: #selector(openDelivery), key: ""))
         retryItem = item("重新连接本地服务", action: #selector(reconnect), key: "r")
         menu.addItem(retryItem)
         menu.addItem(item("停止说话", action: #selector(stopSpeaking), key: "."))
@@ -152,6 +153,9 @@ final class CaiBaoApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
         panel.orderOut(nil)
     }
     @objc private func openWorkbench() { NSWorkspace.shared.open(serviceURL) }
+    @objc private func openDelivery() {
+        NSWorkspace.shared.open(serviceURL.appendingPathComponent("delivery"))
+    }
     @objc private func reconnect() {
         listener.cancel(reason: "reconnect")
         stopSpeaking()
@@ -226,6 +230,14 @@ final class CaiBaoApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
         case "hide": hideCompanion()
         case "quit": quit()
         case "openWorkbench": openWorkbench()
+        case "openDelivery":
+            if let raw = body["run_id"] as? String, let run = UUID(uuidString: raw),
+               var url = URLComponents(url: serviceURL.appendingPathComponent("delivery"), resolvingAgainstBaseURL: false) {
+                url.fragment = "run=" + run.uuidString.lowercased()
+                if let destination = url.url { NSWorkspace.shared.open(destination) }
+            } else {
+                openDelivery()
+            }
         case "startListening":
             guard let turnID = body["turn_id"] as? String,
                   let language = body["lang"] as? String else { return }
