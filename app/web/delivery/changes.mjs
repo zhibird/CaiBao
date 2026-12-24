@@ -1,6 +1,7 @@
 import {protocol as p} from './protocol.mjs';
 
 export const scopes = {included:'原范围内', extra:'追加报价', ask:'待澄清'};
+export const responses = {waiting:'待确认', agreed:'同意', deferred:'暂不做'};
 export const MAX_ITEMS = 20;
 const MAX_FEN = 999999999;
 
@@ -23,7 +24,9 @@ export function suggestChanges(reply) {
 }
 
 export function validateChanges(changes) {
-  p.fields(changes, ['replyId','items','timing'], '变更单格式不正确。');
+  const fields = ['replyId','items','timing'];
+  if (changes && Object.hasOwn(changes, 'response')) fields.push('response');
+  p.fields(changes, fields, '变更单格式不正确。');
   p.require(typeof changes.replyId === 'string' && Array.isArray(changes.items)
     && changes.items.length && changes.items.length <= MAX_ITEMS, '请保留 1 至 20 个变更项。');
   p.string(changes.timing, 480, '排期说明');
@@ -33,6 +36,18 @@ export function validateChanges(changes) {
     p.require(typeof item.scope === 'string' && Object.hasOwn(scopes,item.scope), '请选择处理方式。');
     p.require(Number.isSafeInteger(item.fen) && (item.scope === 'extra'
       ? item.fen > 0 && item.fen <= MAX_FEN : item.fen === 0), '请检查变更项金额。');
+  }
+  if (fields.includes('response')) {
+    const record = changes.response;
+    p.fields(record, ['docId','source','decisions'], '客户回复记录格式不正确。');
+    p.string(record.source, 600, '回复依据', true);
+    p.require(typeof record.docId === 'string' && /^[0-9a-f]{64}$/.test(record.docId), '变更单编号有误。');
+    p.require(Array.isArray(record.decisions) && record.decisions.length === changes.items.length,
+      '回复与变更项数量不符。');
+    record.decisions.forEach((value,i) => {
+      p.require(typeof value === 'string' && Object.hasOwn(responses,value), '变更回复无效。');
+      p.require(value !== 'agreed' || changes.items[i].scope !== 'ask', '待澄清项须先确定范围，才能登记同意。');
+    });
   }
 }
 
@@ -50,6 +65,31 @@ export function withChanges(book, changes) {
   const result = {...book, changes:[...(book.changes || []).filter(c => c.replyId !== changes.replyId), changes]};
   validateChangeHistory(result);
   return result;
+}
+
+export function responseSummary(changes) {
+  const record = changes.response;
+  if (!record) return '追加报价 ¥' + yuan(totalFee(changes)) + ' · 待确认';
+  const agreed = changes.items.filter((_,i) => record.decisions[i] === 'agreed');
+  const fen = agreed.reduce((sum,item) => sum + item.fen,0);
+  return `同意 ${agreed.length}/${changes.items.length} 项 · 确认加项 ¥${yuan(fen)}`;
+}
+
+export function scopeInstructions(book, row) {
+  const records = book.changes?.filter(c => row?.feedback.some(r => r.id === c.replyId)) || [];
+  if (!records.length) return '';
+  const lines = ['这版反馈已整理变更单。先核实确认范围，仅将已同意的变更列入计划。待确认或暂不做的项目不要执行。'];
+  for (const record of records) {
+    if (!record.response) {
+      lines.push('有一份变更单尚未登记回复，先向我确认。');
+      continue;
+    }
+    lines.push('变更单 ' + record.response.docId.slice(0,10) + '（交付人手动登记）');
+    record.items.forEach((item,i) => {
+      lines.push(`- [${responses[record.response.decisions[i]]}] ${item.description}`);
+    });
+  }
+  return lines.join('\n');
 }
 
 // Only the reviewed descriptions and public project identifiers cross this

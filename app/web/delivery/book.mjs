@@ -1,6 +1,6 @@
 import {protocol as p} from './protocol.mjs';
 import {checkOriginal, checkPublicName} from './publication.mjs';
-import {validateChangeHistory} from './changes.mjs';
+import {validateChangeHistory, changeDocument, scopeInstructions} from './changes.mjs';
 
 export const MAX_BOOK_BYTES = 8 * 1024 * 1024;
 
@@ -130,6 +130,12 @@ export async function parseBook(raw) {
     }
   }
   validateChangeHistory(book);
+  for (const changes of book.changes || []) {
+    if (!changes.response) continue;
+    const row = book.releases.find(r => r.feedback.some(f => f.id === changes.replyId));
+    const original = await changeDocument(row, changes);
+    p.require(original.id === changes.response.docId, '变更单内容已改变，无法沿用原来的确认记录。');
+  }
   serializeBook(book);
   return book;
 }
@@ -193,9 +199,8 @@ export function handoffText(book, index = book.releases.length - 1) {
     sections.push(`以下反馈来自上一版 V${feedbackSource.envelope.manifest.version}，请核对哪些仍需处理。当前草稿尚未验收。`);
   }
   if (feedbackSource?.feedback.length > 1) sections.push('已保留多份反馈，若意见冲突请先询问。');
-  if (book.changes?.some(c => feedbackSource?.feedback.some(reply => reply.id === c.replyId))) {
-    sections.push('这版反馈已整理变更单。先向我核实确认范围，未经确认的追加项和待澄清项先不要执行。');
-  }
+  const scope = scopeInstructions(book, feedbackSource);
+  if (scope) sections.push(scope);
   if (requests.length) sections.push('修改与反馈\n' + requests.join('\n'));
   if (pending.length) sections.push('仍待确认\n' + pending.join('\n'));
   if (!row?.feedback.length) sections.push((row ? '尚无本版反馈。验收要求' : '当前草稿的验收要求') + '\n' + data.checks.map(v => '- ' + v).join('\n'));

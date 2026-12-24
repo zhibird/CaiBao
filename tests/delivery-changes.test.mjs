@@ -5,7 +5,7 @@ import {
   addFeedback, handoffText, parseBook, sealDraft, serializeBook, startRevision,
 } from '../app/web/delivery/book.mjs';
 import {
-  parseFee, yuan, totalFee, suggestChanges, withChanges, changeDocument, changePage,
+  parseFee, yuan, totalFee, suggestChanges, withChanges, changeDocument, changePage, responseSummary,
 } from '../app/web/delivery/changes.mjs';
 import {reviewPage} from '../app/web/delivery/review.mjs';
 
@@ -79,4 +79,31 @@ test('unknown, duplicated, contradictory or malformed estimates are rejected on 
     await assert.rejects(parseBook(serializeBook({...book,changes:[c]})));
   }
   await assert.rejects(parseBook(serializeBook({...book,changes:[changes,changes]})));
+});
+
+test('only explicit decisions travel to the next model and they cannot survive a revised price', async () => {
+  const {book,changes} = await scenario();
+  changes.items = [
+    {description:'按场次列出候补人数',scope:'extra',fen:8510},
+    {description:'新增图表',scope:'extra',fen:15000},
+    {description:'展示形式',scope:'ask',fen:0},
+  ];
+  const doc = await changeDocument(book.releases[0],changes);
+  const record = {docId: doc.id, source:'内部依据：邮件原件', decisions:['agreed','deferred','waiting']};
+  const logged = withChanges(book,{...changes,response:record});
+  assert.equal(responseSummary(logged.changes[0]),'同意 1/3 项 · 确认加项 ¥85.10');
+  const serialized = serializeBook(logged);
+  const restored = await parseBook(serialized);
+  const prompt = handoffText(restored,0);
+  assert.match(prompt,/\[同意\] 按场次列出候补人数/);
+  assert.match(prompt,/\[暂不做\] 新增图表/);
+  assert.match(prompt,/\[待确认\] 展示形式/);
+  assert.doesNotMatch(prompt,/85\.10|150\.00|邮件原件/);
+  assert.deepEqual(await changeDocument(restored.releases[0], restored.changes[0]),doc);
+  const price = structuredClone(restored);
+  price.changes[0].items[0].fen++;
+  await assert.rejects(parseBook(serializeBook(price)),/内容已改变/);
+  const invalid = structuredClone(restored);
+  invalid.changes[0].response.decisions[2] = 'agreed';
+  await assert.rejects(parseBook(serializeBook(invalid)),/待澄清项/);
 });

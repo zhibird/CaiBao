@@ -7,7 +7,7 @@ import {reviewPage} from './review.mjs';
 import {deliveryZip, MAX_PACK_BYTES} from './archive.mjs';
 import {example} from './example.mjs';
 import {
-  scopes, MAX_ITEMS, parseFee, totalFee, yuan, suggestChanges, withChanges, changeDocument, changePage,
+  scopes, responses, MAX_ITEMS, parseFee, yuan, suggestChanges, withChanges, changeDocument, changePage, responseSummary,
 } from './changes.mjs';
 import {
   presets, makeTemplate, readTemplate, applyTemplate, blankPortable, studioHtml, TEMPLATE_LIMIT,
@@ -611,7 +611,7 @@ function renderReview() {
     const changes = book.changes?.find(c => c.replyId === reply.id);
     if (changes || verdict !== 'pass' || reply.comment || reply.results.some(v => v.note)) {
       const actions = el('div', '', 'button-row');
-      if (changes) actions.append(el('span', '追加报价 ¥' + yuan(totalFee(changes)) + ' · 待确认', 'minor'));
+      if (changes) actions.append(el('span', responseSummary(changes), 'minor'));
       actions.append(button(changes ? '查看变更单' : '变更与报价', () => changes ?
         perform(() => previewChanges(row, reply, changes)) : editChanges(row, reply)));
       card.append(actions);
@@ -679,11 +679,26 @@ function editChanges(row, reply, saved = suggestChanges(reply)) {
   for (const item of saved.items) addItem(item);
   const save = () => perform(async () => {
     const changes = {replyId:reply.id, items:editors.map(e => e.read()), timing:timing.value.trim()};
+    if (saved.response) {
+      const updated = await changeDocument(row, changes);
+      if (updated.id === saved.response.docId) changes.response = saved.response;
+      else {
+        return dialog('变更内容已调整', [
+          el('p','新版本会替换当前报价并清除关联的回复登记。请先保留原来的确认单和私有存档。'),
+        ], [
+          button('保留原报价', () => modal.close()),
+          button('替换并清除原回复', () => perform(() => commit(changes)), 'action'),
+        ]);
+      }
+    }
+    await commit(changes);
+  });
+  async function commit(changes) {
     const nextBook = withChanges(book,changes);
     serializeBook(nextBook);
     book = nextBook; mark(); renderReview();
     await previewChanges(row, reply, changes);
-  });
+  }
   dialog('变更与报价 · V' + row.envelope.manifest.version, [
     el('p', '已带入标为「需修改」的意见。请逐项改写成对外说明，确认范围和费用。草稿仅在保存并预览后记入项目。', 'hint'),
     container, totalBar, labelled('交付安排（选填）',timing),
@@ -709,8 +724,38 @@ async function previewChanges(row, reply, changes) {
   const hint = el('p', '以上是客户可见内容。报价尚待对方确认。关闭项目之前请保存私有存档。', 'hint');
   dialog('预览变更确认单', [content,hint], [
     button('继续编辑', () => editChanges(row, reply, changes)),
+    button(changes.response ? '查看客户回复' : '登记客户回复', () => recordResponse(row, reply, changes, doc.id)),
     button('复制给客户', copy), button('下载确认单', publish,'action'),
   ]);
+}
+
+function recordResponse(row, reply, changes, docId) {
+  const entries = changes.items.map((item,i) => {
+    const block = el('div','','change-line');
+    const choice = el('select');
+    for (const [key,value] of Object.entries(responses)) {
+      if (key !== 'agreed' || item.scope !== 'ask') choice.add(new Option(value,key));
+    }
+    choice.value = changes.response?.decisions[i] || 'waiting';
+    const fee = item.scope === 'extra' ? ' · ¥' + yuan(item.fen) : '';
+    block.append(el('p', (i+1) + '. ' + item.description), labelled(scopes[item.scope]+fee,choice));
+    return {block, choice};
+  });
+  const source = el('textarea');
+  source.rows = 3; source.maxLength = 600; source.value = changes.response?.source || '';
+  source.placeholder = '写明何时、谁、通过什么渠道确认了哪些项，原消息另行保管。';
+  const save = () => perform(async () => {
+    const record = {docId, source:source.value.trim(), decisions:entries.map(e => e.choice.value)};
+    const updated = {...changes, response:record};
+    const nextBook = withChanges(book,updated);
+    serializeBook(nextBook);
+    book = nextBook; mark(); renderReview(); modal.close();
+    notify('已登记客户回复，请保存更新后的私有存档。');
+  });
+  dialog('登记客户回复 · ' + docId.slice(0,10), [
+    el('p','请对照客户回复逐项登记。接力草稿只引用变更内容和处理决定。回复依据保存在私有存档中。','hint'),
+    ...entries.map(e => e.block), labelled('回复依据',source),
+  ], [button('返回', () => perform(() => previewChanges(row,reply,changes))),button('保存登记',save,'action')]);
 }
 
 $('review-version').onchange = () => {
