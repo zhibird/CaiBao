@@ -1,12 +1,8 @@
-<p align="center">
-  <img src="./caibao_pic.png" alt="CaiBao 主界面" width="800">
-</p>
-
 <h1 align="center">🐟 CaiBao <sup>彩宝</sup></h1>
 
 <p align="center">
-  <strong>住在 macOS 桌面上的 AI 伙伴，也是一颗认真做事的 Agent 芯</strong><br>
-  会说话、有表情、记得住，也能调用工具把事情做好。
+  <strong>让客户验得清，让下一个模型接得上。</strong><br>
+  桌面上的薄荷绿小猫，陪你把一次任务做到交付。
 </p>
 
 <p align="center">
@@ -14,16 +10,35 @@
   <img src="https://img.shields.io/badge/framework-FastAPI-009688?logo=fastapi">
   <img src="https://img.shields.io/badge/db-PostgreSQL%20|%20SQLite-336791">
   <img src="https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker">
-  <img src="https://img.shields.io/badge/version-0.34.0-success">
+  <img src="https://img.shields.io/badge/version-0.35.0-success">
 </p>
 
 ---
 
-## 是什么
+## 先试一次交付
 
-CaiBao（彩宝）是一只住在桌面上的薄荷绿小猫，也是一个可使用工具、记忆和知识库的 AI Agent。macOS 桌宠提供陪伴、系统朗读和任务表情；完整工作台保留模型、Agent App 与工具管理。两种界面共用同一套真实运行记录和权限边界。
+客户收到两份统计表，想加一列候补人数。哪个版本要改？哪些属于原范围？等换了模型，谁还记得客户后来又说“候补先不做”？
 
-- 🐾 **macOS 桌宠** — 原创动态角色、透明置顶、拖动、摸头、休息、可见的隐藏／退出按钮
+彩宝把交付文件、逐项反馈和确认过的变更留在你的项目里。桌宠可以把一次实际任务的目标、计划与工具回执整理进私有笔记。再次开工时，选好参考版本，核对接力草稿，再交给你选择的模型。
+
+<p align="center"><img src="./docs/media/delivery.png" alt="彩宝交付本整理青屿书店的两份 CSV 和验收要求" width="930"></p>
+
+| 你想做什么 | 从这里开始 |
+| --- | --- |
+| 直接试用 | 在 [CaiBao CI](https://github.com/zhibird/CaiBao/actions/workflows/ci.yml) 选择包含 0.35 的成功构建，下载 `CaiBao-Delivery`。解压后打开 `彩宝交付本.html`，点「试用示例」 |
+| 演练客户加项 | 解压同一构建中的 `彩宝交付体验.zip`，从 `00-从这里开始.html` 进入书店案例 |
+| 带到工作室复用 | 在「验收模板」里挑选网站、数据、设计或脚本清单，编辑后生成自带模板的专用交付本 |
+| 从源码生成 | 仓库根目录运行 `python scripts/build_delivery.py`，打开 `build/彩宝交付本.html`。只需 Python 3.11+ 标准库 |
+
+单文件交付本支持离线操作，双方都无需注册或提供模型密钥。**客户拿交付 ZIP，自己保管私有存档和文件原件。** [交付、变更与接力指南](docs/delivery.md)
+
+## 桌宠与工作台
+
+<p align="center"><img src="./caibao_pic.png" alt="彩宝桌宠" width="800"></p>
+
+CaiBao（彩宝）是一只可以使用工具、记忆和知识库的桌面小猫。任务可以在桌宠里发起，模型、Agent App 与工具由完整工作台管理。两种界面共用运行记录和权限边界。
+
+- 🐾 **Windows 与 macOS 桌宠** — 原创动态角色、透明置顶、拖动、摸头、隐藏和退出
 - 🗣️ **设备语音** — macOS 点击说话、设备端识别、草稿确认；系统声音朗读与嘴型跟随
 - 🔀 **可切换大脑** — DeepSeek 等兼容 API，或本机 Codex / Claude Code / Pi CLI；不静默替换后端
 - ⏸️ **可控执行** — API 任务可停止后续步骤，记忆写入逐项审批，个人上下文按访问权限隔离
@@ -66,6 +81,18 @@ flowchart LR
 
 ## 快速开始
 
+### Windows x64
+
+从同一构建中下载 `CaiBao-Windows-x64`，完整解压内层 ZIP。`CaiBao.exe` 使用 WebView2，右键通知区小猫可打开交付本和工作台。程序未签名，系统限制启动时可用 `Browser.cmd` 进入浏览器版，也可直接打开同目录的离线交付本。
+
+从源码启动浏览器版可以在 PowerShell 运行以下命令。
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\scripts\run-local.cmd --page delivery
+```
+
 ### macOS 桌宠
 
 ```bash
@@ -92,9 +119,9 @@ docker compose up --build -d
 ### 本地 Python
 
 ```bash
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt && cp .env.example .env
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+./scripts/run-local.sh
 ```
 
 > 详见 [`LOCAL_DEV_RUNBOOK.md`](LOCAL_DEV_RUNBOOK.md)
@@ -165,6 +192,7 @@ python scripts/agent_eval.py --base-url http://127.0.0.1:8000 \
 
 ## 近期更新
 
+- **v0.35.0** — 离线交付本、可复用的工作室模板、变更确认和跨模型接力，新增 Windows 桌宠。[更新日志](changelogs/0.35.0.md)
 - **v0.34.0** — 持久任务计划、API 有界计划工具与 CLI 原生计划投影；[计划说明](docs/agent-task-plans.md) · [更新日志](changelogs/0.34.0.md)
 - **v0.33.0** — 可信执行回执、整轮工具预算与审批续接收敛；[执行说明](docs/agent-execution-receipts.md) · [更新日志](changelogs/0.33.0.md)
 - **v0.32.0** — 原生设备端语音回合，识别先进入草稿，确认发送后再执行；[语音说明](docs/companion-voice.md) · [更新日志](changelogs/0.32.0.md)
