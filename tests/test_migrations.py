@@ -47,7 +47,7 @@ def _sqlite_database_url(db_file: Path) -> str:
 def _make_alembic_config(database_url: str) -> Config:
     config = Config(str(Path("alembic.ini").resolve()))
     config.set_main_option("script_location", str(Path("alembic").resolve()))
-    config.set_main_option("sqlalchemy.url", database_url)
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
     return config
 
 
@@ -96,6 +96,14 @@ def _postgres_schema_database_url(database_url: str, schema_name: str) -> str:
     schema_option = f"-csearch_path={schema_name}"
     query["options"] = f"{existing_options} {schema_option}".strip() if existing_options else schema_option
     return url.set(query=query).render_as_string(hide_password=False)
+
+
+def test_encoded_postgres_options_survive_alembic_config() -> None:
+    url = _postgres_schema_database_url(
+        "postgresql+psycopg://user:pass%40word@localhost/db", "qa_schema",
+    )
+    assert "%3D" in url
+    assert _make_alembic_config(url).get_main_option("sqlalchemy.url") == url
 
 
 def test_migration_fresh_database_upgrade_head(tmp_path) -> None:

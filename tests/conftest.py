@@ -12,7 +12,7 @@ from sqlalchemy.engine import make_url
 def _make_alembic_config(database_url: str) -> Config:
     config = Config(str(Path("alembic.ini").resolve()))
     config.set_main_option("script_location", str(Path("alembic").resolve()))
-    config.set_main_option("sqlalchemy.url", database_url)
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
     return config
 
 
