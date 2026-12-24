@@ -9,7 +9,6 @@ No prompts, model responses, environment values, or credentials are persisted.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -24,6 +23,7 @@ from typing import BinaryIO, Iterable, Iterator, Sequence
 
 from app.core.config import Settings
 from app.core.exceptions import DomainValidationError
+from app.core.file_lock import open_locked
 
 SESSION_FILE_NAME = ".caibao_cli_sessions.json"
 _STATE_VERSION = 2
@@ -147,12 +147,11 @@ class CliSessionStore:
         staged_ids = _message_ids(message_ids)
         if history_boundary is not None:
             _identifier(history_boundary, "history_boundary")
-        lease = _open_lock(self.workdir / f".caibao_cli_{runner_name}.lock")
         try:
-            try:
-                fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise DomainValidationError("这个会话的 CLI 正在执行，请等待当前任务结束。") from exc
+            lease = open_locked(self.workdir / f".caibao_cli_{runner_name}.lock", blocking=False)
+        except BlockingIOError as exc:
+            raise DomainValidationError("这个会话的 CLI 正在执行，请等待当前任务结束。") from exc
+        try:
             attempt_id = str(uuid.uuid4())
             with self._state_lock():
                 data = self._read()
@@ -306,8 +305,7 @@ class CliSessionStore:
         key = str(self.path.resolve())
         with _THREAD_LOCKS_GUARD:
             thread_lock = _THREAD_LOCKS.setdefault(key, threading.RLock())
-        with thread_lock, _open_lock(self.workdir / ".caibao_cli_sessions.lock") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        with thread_lock, open_locked(self.workdir / ".caibao_cli_sessions.lock"):
             yield
 
     def _read(self) -> dict:
@@ -382,10 +380,6 @@ def _runners(data: dict) -> dict:
     if not isinstance(data.get("runners"), dict):
         data["runners"] = {}
     return data["runners"]
-
-
-def _open_lock(path: Path) -> BinaryIO:
-    return os.fdopen(os.open(path, os.O_CREAT | os.O_RDWR, 0o600), "a+b")
 
 
 def _validate_runner(runner_name: str) -> None:

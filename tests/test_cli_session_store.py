@@ -322,7 +322,8 @@ def test_secrets_never_enter_fingerprint_material_or_state(tmp_path):
     assert prompt not in text
     assert "do-not-persist" not in text
     assert "OPENAI_API_KEY" not in text
-    assert store.path.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":  # Windows exposes a read-only bit, not POSIX file modes.
+        assert store.path.stat().st_mode & 0o777 == 0o600
 
 
 @pytest.mark.parametrize("content", ["{", "[]", '{"pi":{"bad":"type"}}'])

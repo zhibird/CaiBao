@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import fcntl
 import os
 import re
 import tempfile
@@ -11,6 +10,7 @@ from typing import Any, Callable
 
 from app.core.config import get_settings
 from app.core.exceptions import DomainValidationError
+from app.core.file_lock import open_locked
 
 # Idempotency marker: <!-- caibao:source_ref:{hash}:kind:{kind} -->
 _SOURCE_REF_RE = re.compile(r"<!--\s*caibao:source_ref:([a-f0-9]+):kind:(\w+)\s*-->")
@@ -324,16 +324,11 @@ class MemoryMarkdownStore:
     def _file_lock(self, target: Path):
         """Lock a stable sidecar, since replacing the document changes its inode.
 
-        Do not call another locking writer inside this context: separate flock
-        descriptors are not reentrant, even within the same process.
+        Do not nest locking writers. Separate handles are not reentrant.
         """
         target.parent.mkdir(parents=True, exist_ok=True)
-        with (target.parent / ("." + target.name + ".lock")).open("a", encoding="utf-8") as lock:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        with open_locked(target.parent / ("." + target.name + ".lock")):
+            yield
 
     def _atomic_write(self, target: Path, content: str) -> None:
         fd, tmp = tempfile.mkstemp(dir=target.parent, prefix="." + target.name + ".", suffix=".tmp")
