@@ -47,6 +47,12 @@ try {
   const zip = await save(maker, maker.getByRole('button', {name:/导出 ZIP/}), 'sample.zip');
   await maker.getByText('第 1 版已生成', {exact:true}).waitFor();
   const book = await save(maker, maker.getByRole('button',{name:'保存私有存档'}), 'private.caibao.json');
+  assert.ok(await maker.locator('#dirty').isVisible());
+  await maker.locator('#close').click();
+  assert.ok(await maker.locator('#dirty').isVisible(), 'cancelling a download must keep the unsaved guard');
+  await save(maker, maker.locator('#save'), 'confirmed.caibao.json');
+  await maker.getByRole('button',{name:'已保存，继续'}).click();
+  assert.ok(await maker.locator('#dirty').isHidden());
   const originalJson = await fs.readFile(book,'utf8');
   assert.match(originalJson, /示例内部笔记/);
   assert.doesNotMatch(originalJson, /A001/);

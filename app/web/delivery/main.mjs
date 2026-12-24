@@ -96,20 +96,38 @@ function readJsonFile(file, max) {
   p.require(file.size <= max, '所选文件超出大小限制，请选择彩宝导出的 JSON。');
   return file.text();
 }
-async function saveBook() {
+async function saveBook(afterSave) {
   const json = serializeBook(book);
   await parseBook(json);
   const name = slug(activeDetails().project);
-  download(new Blob([json], {type: 'application/json'}), `私有存档-${name}-v${book.releases.length + Number(!!book.draft)}.caibao.json`);
-  mark(false);
-  modal.close();
-  notify('已请求下载私有存档，请保留原始文件。');
+  const filename = `私有存档-${name}-v${book.releases.length + Number(!!book.draft)}.caibao.json`;
+  const request = () => download(new Blob([json], {type: 'application/json'}), filename);
+  request();
+  if (!dirty) {
+    modal.close();
+    notify('已请求下载私有存档，请保留原始文件。');
+    return;
+  }
+  // A download request may be cancelled or denied after the click. Do not
+  // discard unsaved changes just because a browser opened its save dialog.
+  dialog('请确认私有存档已保存', [
+    el('p', filename),
+    el('p', '请检查下载记录或保存目录。存档含内部笔记和反馈，不含原件，请自行保管。', 'hint'),
+  ], [
+    button('重新下载', request),
+    button('已保存，继续', () => {
+      mark(false);
+      modal.close();
+      if (afterSave) afterSave();
+      else notify('存档已确认。请另行保留原始文件。');
+    }, 'action'),
+  ]);
 }
 function confirmReplace(action) {
   if (!dirty) return action();
   dialog('当前更改还没有保存', [el('p', '打开其他项目会替换本页记录。可以先下载私有存档，再切换。')], [
     button('放弃更改并继续', () => { modal.close(); action(); }),
-    button('先保存存档', () => perform(saveBook), 'action'),
+    button('先保存存档', () => perform(() => saveBook(action)), 'action'),
   ]);
 }
 function reset(nextBook, originals = new Map(), isDemo = false) {

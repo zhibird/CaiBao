@@ -90,9 +90,10 @@ export function createProtocol() {
     require(await fingerprint(envelope.manifest) === envelope.digest,
       '清单与版本指纹不一致，请重新获取原始验收单。');
   }
-  async function describe(file) {
+  async function describe(file, beforeRead) {
     const name = fileName(file.name.normalize('NFC'));
     require(file.size <= MAX_BYTES, '单份文件上限为 256 MB，请拆分文件后再试。');
+    if (beforeRead) await beforeRead(file);
     const bytes = await file.arrayBuffer();
     require(bytes.byteLength === file.size, '文件读取不完整，请重新选择。');
     return {name, bytes: file.size, digest: await sha256(bytes)};

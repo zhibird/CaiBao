@@ -150,3 +150,35 @@ test('model claims are labelled, raw answers are absent and handoff fits the com
   assert.match(text, /截断/);
   assert.match(text, /private-step/);
 });
+
+test('private snapshots and obvious secret files cannot be attached or repackaged', async () => {
+  const {sealed} = await fixture();
+  const privateCopy = file(serializeBook(sealed), '重命名后的项目.txt');
+  await assert.rejects(addFiles([], [privateCopy]), /私有存档/);
+  await assert.rejects(addFiles([], [file('x', '客户资料.caibao (1).json')]), /私有存档/);
+  await assert.rejects(addFiles([], [file('x', 'id_ed25519')]), /密钥/);
+  await assert.rejects(addFiles([], [file('-----BEGIN ' + 'PRIVATE KEY-----\n', '误放.txt')]), /私钥/);
+  const earlier = newBook();
+  Object.assign(earlier.draft, {project:'旧项目', checks:['确认文件'], files:[await p.describe(privateCopy)]});
+  const {envelope} = (await sealDraft(earlier)).releases[0];
+  await assert.rejects(deliveryZip(envelope, new Map([[privateCopy.name,privateCopy]]), 'review'), /私有存档/);
+});
+
+test('a revision handoff keeps feedback tied to the old wording and owner marker stays private', async () => {
+  const {sealed, reply} = await fixture();
+  const next = startRevision(addFeedback(sealed, reply).book);
+  next.draft.checks = ['新一版重点验证打印'];
+  next.taskOwner = 'f'.repeat(64);
+  const prompt = handoffText(next, 1);
+  assert.match(prompt, /上一版 V1/);
+  assert.match(prompt, /文字无误 \/ 更正页码/);
+  assert.match(prompt, /新一版重点验证打印/);
+  assert.doesNotMatch(prompt, /ffffffffff|undefined/);
+  assert.equal((await parseBook(serializeBook(next))).taskOwner, next.taskOwner);
+  const current = await sealDraft(next);
+  const page = await reviewPage(current.releases[1].envelope);
+  assert.ok(!page.includes(next.taskOwner));
+  assert.doesNotMatch(handoffText(current, 1), /更正页码/);
+  next.taskOwner = 'malformed';
+  await assert.rejects(parseBook(serializeBook(next)), /账号标识/);
+});

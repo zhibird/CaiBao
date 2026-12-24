@@ -1,4 +1,5 @@
 import {protocol as p} from './protocol.mjs';
+import {checkOriginal, checkPublicName} from './publication.mjs';
 
 export const MAX_BOOK_BYTES = 8 * 1024 * 1024;
 
@@ -25,6 +26,7 @@ export async function sealDraft(book) {
   p.require(book.releases.length < 100, '此存档已有 100 个版本，请另建项目。');
   const details = publicDetails(book.draft);
   p.validateDetails(details, true);
+  for (const file of details.files) checkPublicName(file.name);
   p.require(globalThis.crypto?.randomUUID, '请使用新版浏览器打开本地文件或 localhost 页面。');
   const manifest = {
     format: 'caibao.manifest.v1', id: crypto.randomUUID(), version: book.releases.length + 1,
@@ -65,7 +67,7 @@ export async function addFiles(existing, incoming) {
     p.require(!map.has(key) || map.get(key).name === name, '文件名仅大小写或全半角不同，请先重命名。');
     names.add(key);
     p.require(map.has(key) || map.size < p.MAX_FILES, `每版最多 ${p.MAX_FILES} 个文件。`);
-    const file = await p.describe(f);
+    const file = await p.describe(f, checkOriginal);
     map.set(key, file);
     handles.set(name, f);
   }
@@ -166,13 +168,15 @@ export function handoffText(book, index = book.releases.length - 1) {
   const data = index === book.releases.length && book.draft ? book.draft : row?.envelope.manifest ?? book.draft;
   const version = row ? `第 ${index + 1} 版 · ${row.envelope.digest.slice(0, 12)}` : '未定稿';
   const requests = [], confirmed = [], pending = [];
-  if (row) {
-    for (const reply of [...row.feedback].reverse()) {
+  const feedbackSource = row ?? book.releases.at(-1);
+  if (feedbackSource) {
+    const originalChecks = feedbackSource.envelope.manifest.checks;
+    for (const reply of [...feedbackSource.feedback].reverse()) {
       const name = reply.reviewer;
       if (reply.comment) requests.push(`- ${name} 的整体反馈：${reply.comment}`);
       reply.results.forEach(({decision, note}, i) => {
         const list = decision === 'revise' ? requests : decision === 'pass' ? confirmed : pending;
-        list.push(`- ${name} · ${p.decisions[decision]} · ${data.checks[i]}${note ? ' / ' + note : ''}`);
+        list.push(`- ${name} · ${p.decisions[decision]} · ${originalChecks[i]}${note ? ' / ' + note : ''}`);
       });
       if (reply.files.some(v => v !== 'match')) requests.unshift(`- ${name} 尚未核对全部原件，先核对版本。`);
     }
@@ -182,10 +186,14 @@ export function handoffText(book, index = book.releases.length - 1) {
     '项目　' + (data.project || '未命名') + ' · ' + version,
     '下一步\n' + (book.next.trim() || '对照验收要求核对实际成果，优先处理未通过项。'),
   ];
+  if (!row && feedbackSource?.feedback.length) {
+    sections.push(`以下反馈来自上一版 V${feedbackSource.envelope.manifest.version}，请核对哪些仍需处理。当前草稿尚未验收。`);
+  }
+  if (feedbackSource?.feedback.length > 1) sections.push('已保留多份反馈，若意见冲突请先询问。');
   if (requests.length) sections.push('修改与反馈\n' + requests.join('\n'));
   if (pending.length) sections.push('仍待确认\n' + pending.join('\n'));
-  if (confirmed.length) sections.push('本版中反馈为通过的项目\n' + confirmed.join('\n'));
-  if (!row?.feedback.length) sections.push('尚无本版反馈。验收要求\n' + data.checks.map(v => '- ' + v).join('\n'));
+  if (!row?.feedback.length) sections.push((row ? '尚无本版反馈。验收要求' : '当前草稿的验收要求') + '\n' + data.checks.map(v => '- ' + v).join('\n'));
+  if (confirmed.length) sections.push((row ? '本版' : '上一版') + '反馈为通过的项目\n' + confirmed.join('\n'));
   if (book.privateNotes.trim()) sections.push('内部任务记录\n' + book.privateNotes.trim());
   if (data.files.length) sections.push('文件清单（未附原件）\n' + data.files.map(f => `- ${f.name} · ${f.digest.slice(0, 12)}`).join('\n'));
   if (data.summary.trim()) sections.push('交付说明\n' + data.summary.trim());

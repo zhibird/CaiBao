@@ -1,4 +1,5 @@
 import {protocol as p} from './protocol.mjs';
+import {checkOriginal} from './publication.mjs';
 
 const encode = text => new TextEncoder().encode(text);
 const crcTable = Uint32Array.from({length: 256}, (_, code) => {
@@ -66,6 +67,7 @@ export async function deliveryZip(envelope, handles, reviewPage) {
   for (const item of files) {
     const file = handles.get(item.name);
     p.require(file && file.size === item.bytes, `请重新选择本版的原文件「${item.name}」。`);
+    await checkOriginal(file);
     const bytes = new Uint8Array(await file.arrayBuffer());
     p.require(bytes.length === item.bytes && await p.sha256(bytes) === item.digest,
       `「${item.name}」的内容已变更。请重新添加文件或创建下一版。`);

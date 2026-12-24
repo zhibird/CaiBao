@@ -77,9 +77,13 @@ async function mountReview(api) {
     return {radios, note};
   });
 
-  let files = badges.map(() => 'missing'), cached = null;
+  let files = badges.map(() => 'missing'), cached = null, unsaved = false;
+  window.addEventListener('beforeunload', event => {
+    if (unsaved) {event.preventDefault(); event.returnValue = true;}
+  });
   function invalidate() {
     cached = null;
+    unsaved = true;
     say('');
   }
   function updateFiles(results) {
@@ -151,7 +155,8 @@ async function mountReview(api) {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-      say('反馈文件已生成。请把下载的 JSON 发回交付人。');
+      unsaved = false;
+      say('请检查下载记录，将反馈 JSON 发回交付人。');
     } catch (error) { say(error.message, true); }
   };
   $('copy').onclick = async () => {
@@ -159,6 +164,7 @@ async function mountReview(api) {
       const text = feedback();
       try {
         await navigator.clipboard.writeText(text);
+        if (text === cached) unsaved = false;
         say('已复制反馈。请把完整内容粘贴给交付人。');
       } catch {
         $('manual').hidden = false;

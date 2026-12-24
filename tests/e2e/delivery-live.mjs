@@ -89,6 +89,7 @@ try {
   const output = path.join(tmp, 'owner.caibao.json');
   const [snapshot] = await Promise.all([notebook.waitForEvent('download'), notebook.locator('#save').click()]);
   await snapshot.saveAs(output);
+  await notebook.getByRole('button',{name:'已保存，继续'}).click();
   const changed = await context.request.post(origin + '/api/v1/auth/register', {data:{
     user_id:'other_delivery',display_name:'第二个账号',password:'SampleOnly19!',confirm_password:'SampleOnly19!',
   }});
