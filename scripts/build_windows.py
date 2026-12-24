@@ -106,7 +106,7 @@ def stage_app(cache: Path, stage: Path) -> None:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest)
     (stage / "scripts").mkdir()
-    for path in ("alembic.ini", "scripts/run_local.py"):
+    for path in ("alembic.ini", "scripts/run_local.py", "app/web/favicon.ico"):
         shutil.copyfile(REPO / path, stage / path)
     for path in ("README.txt", "Browser.cmd"):
         shutil.copyfile(WIN / path, stage / path)
@@ -120,6 +120,7 @@ def compile_host(stage: Path, smoke: bool = False) -> Path:
     args = [
         str(framework / "csc.exe"), "/nologo", "/utf8output", "/codepage:65001", "/target:winexe",
         "/platform:x64", "/optimize+", "/out:" + str(output), "/win32manifest:" + str(WIN / "app.manifest"),
+        "/win32icon:" + str(REPO / "app/web/favicon.ico"),
         "/r:System.Drawing.dll", "/r:System.Windows.Forms.dll", "/r:System.Xaml.dll",
     ]
     for name in ("PresentationCore", "PresentationFramework", "WindowsBase"):

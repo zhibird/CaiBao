@@ -114,7 +114,7 @@ def main() -> None:
     if os.name == "posix":
         os.umask(0o077)
     configure_local(Path(os.environ.get("CAIBAO_LOCAL_ROOT", REPO / "data/local")),
-                    REPO / ".env", desktop=args.desktop_host)
+                    REPO / ".env", desktop=args.desktop_host or bool(os.environ.get("CAIBAO_LOCAL_ROOT")))
     config = uvicorn.Config("app.main:app", host="127.0.0.1", port=args.port, log_level="info",
                             access_log=not args.desktop_host)
     page = "" if args.page == "workbench" else args.page

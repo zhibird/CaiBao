@@ -14,6 +14,11 @@ using Microsoft.Web.WebView2.Wpf;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 
+[assembly: System.Reflection.AssemblyTitle("彩宝")]
+[assembly: System.Reflection.AssemblyProduct("CaiBao")]
+[assembly: System.Reflection.AssemblyVersion("0.35.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.35.0.0")]
+
 namespace CaiBao {
     internal sealed partial class PetWindow : Window {
         private readonly LocalBackend backend = new LocalBackend();
