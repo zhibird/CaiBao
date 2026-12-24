@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from app.api.deps import get_auth_service, require_current_active_user
+from app.api.deps import get_auth_service, mark_account, require_current_active_user
 from app.core.exceptions import DomainValidationError, EntityConflictError
 from app.models.user import User
 from app.schemas.auth import AuthSessionResponse, ChangePasswordRequest, LoginRequest, RegisterRequest
@@ -28,6 +28,7 @@ def register(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     auth_service.write_auth_cookies(response, access_token=result.access_token, refresh_token=result.refresh_token)
+    mark_account(response, result.user)
     return AuthSessionResponse(
         user_id=result.user.user_id,
         team_id=result.user.team_id,
@@ -55,6 +56,7 @@ def login(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
 
     auth_service.write_auth_cookies(response, access_token=result.access_token, refresh_token=result.refresh_token)
+    mark_account(response, result.user)
     return AuthSessionResponse(
         user_id=result.user.user_id,
         team_id=result.user.team_id,
@@ -67,10 +69,12 @@ def login(
 
 @router.get("/me", response_model=AuthSessionResponse)
 def me(
+    response: Response,
     current_user: User = Depends(require_current_active_user),
     auth_service: AuthService = Depends(get_auth_service),
 ) -> AuthSessionResponse:
     team_name = auth_service.get_team_name(current_user.team_id)
+    mark_account(response, current_user)
     return AuthSessionResponse(
         user_id=current_user.user_id,
         team_id=current_user.team_id,

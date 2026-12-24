@@ -84,7 +84,30 @@ try {
   if (process.env.CAIBAO_QA_SCREENSHOT_DIR) await receiver.screenshot({
     path:path.join(process.env.CAIBAO_QA_SCREENSHOT_DIR,'06-companion.png'),fullPage:true,
   });
-  console.log('OK: real local registration, task, SSE, owner-only notebook and exact editable handoff. No second run.');
+  // Another tab replaces the session cookies. Neither the open notebook
+  // nor a reopened private snapshot may pass the previous owner's brief.
+  const output = path.join(tmp, 'owner.caibao.json');
+  const [snapshot] = await Promise.all([notebook.waitForEvent('download'), notebook.locator('#save').click()]);
+  await snapshot.saveAs(output);
+  const changed = await context.request.post(origin + '/api/v1/auth/register', {data:{
+    user_id:'other_delivery',display_name:'第二个账号',password:'SampleOnly19!',confirm_password:'SampleOnly19!',
+  }});
+  assert.equal(changed.status(),201);
+  await notebook.locator('#connect').click();
+  await notebook.locator('#toast').filter({hasText:'账号已切换'}).waitFor();
+  const restored = await context.newPage();
+  await restored.goto(origin + '/delivery');
+  await restored.locator('#book-file').setInputFiles(output);
+  await restored.locator('#toast').filter({hasText:'已打开存档'}).waitFor();
+  await restored.locator('#nav-next').click();
+  const [other] = await Promise.all([
+    context.waitForEvent('page'), restored.locator('#to-companion').click(),
+  ]);
+  await restored.locator('#toast').filter({hasText:'账号已切换'}).waitFor();
+  assert.equal(await other.locator('#message').inputValue(), '');
+  assert.equal(posts.filter(p => p.endsWith('/companion/runs')).length, 1);
+  assert.equal(faults.filter(v => !v.includes('409')).length, 0, JSON.stringify(faults));
+  console.log('OK: registration, task, SSE, editable handoff, saved notebook and switched-account protection. No second run.');
 } catch (error) {
   console.error(logs);
   for (const c of browser?.contexts() || []) for (const page of c.pages()) {

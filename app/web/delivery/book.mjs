@@ -96,7 +96,12 @@ export async function parseBook(raw) {
   p.require(typeof raw === 'string' && new Blob([raw]).size <= MAX_BOOK_BYTES, '私有存档不能超过 8 MB。');
   let book;
   try { book = JSON.parse(raw); } catch { throw new Error('无法读取私有存档，请选择完整的 .caibao.json 文件。'); }
-  p.fields(book, ['format', 'draft', 'privateNotes', 'next', 'releases'], '请选择彩宝私有存档。客户反馈应从「收反馈」导入。');
+  const fields = ['format', 'draft', 'privateNotes', 'next', 'releases'];
+  if (book && Object.hasOwn(book, 'taskOwner')) {
+    fields.push('taskOwner');
+    p.require(typeof book.taskOwner === 'string' && /^[0-9a-f]{64}$/.test(book.taskOwner), '存档中的账号标识不正确。');
+  }
+  p.fields(book, fields, '请选择彩宝私有存档。客户反馈应从「收反馈」导入。');
   p.require(book.format === 'caibao.book.v1' && Array.isArray(book.releases)
     && book.releases.length <= 100 && (book.releases.length || book.draft), '存档版本或格式不正确。');
   p.string(book.privateNotes, 6000, '内部记录');

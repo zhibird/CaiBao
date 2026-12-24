@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_agent_service, require_current_active_user
+from app.api.deps import get_agent_service, mark_account, require_current_active_user
 from app.core.exceptions import DomainValidationError, EntityNotFoundError
 from app.db.session import get_db_session
 from app.models.user import User
@@ -54,7 +54,7 @@ def list_handoffs(
     current_user: User = Depends(require_current_active_user),
     db: Session = Depends(get_db_session),
 ) -> list[CompanionHandoff]:
-    response.headers["Cache-Control"] = "private, no-store"
+    mark_account(response, current_user)
     return list_handoffs_for_user(
         db, team_id=current_user.team_id, user_id=current_user.user_id, run_id=run_id, limit=limit,
     )

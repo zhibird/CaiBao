@@ -36,6 +36,9 @@ def test_brief_is_owner_scoped_read_only_and_omits_private_runtime_payloads(clie
     result = client.get(URL, params={"run_id": run_id})
     assert result.status_code == 200
     assert "no-store" in result.headers["cache-control"]
+    marker = result.headers["X-CaiBao-Account"]
+    assert len(marker) == 64 and marker == client.get("/api/v1/auth/me").headers["X-CaiBao-Account"]
+    assert client.get(URL, headers={"X-CaiBao-Account": marker}).status_code == 200
     assert "private-" not in result.text
     item, = result.json()
     assert set(item) == {"run_id", "task", "status", "created_at", "backend", "model", "task_plan", "execution_receipt"}
@@ -45,6 +48,9 @@ def test_brief_is_owner_scoped_read_only_and_omits_private_runtime_payloads(clie
     with SessionLocal() as db:
         assert db.get(AgentRun, run_id).status == "requires_confirmation"
     register_workspace_user_in_team(client, team_id=team, prefix="other", display_name="同组")
+    assert client.get(URL, headers={"X-CaiBao-Account": marker}).status_code == 409
+    assert client.post("/api/v1/conversations", headers={"X-CaiBao-Account": marker},
+                       json={"title": "旧页签"}).status_code == 409
     assert client.get(URL).json() == []
     assert client.get(URL, params={"run_id": run_id}).json() == []
 

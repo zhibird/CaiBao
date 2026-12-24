@@ -113,6 +113,7 @@ function confirmReplace(action) {
   ]);
 }
 function reset(nextBook, originals = new Map(), isDemo = false) {
+  closeBridge();
   book = nextBook;
   handles = originals;
   demo = isDemo;
@@ -539,20 +540,25 @@ $('copy-prompt').onclick = async () => {
 // feedback is uploaded, including when passing a draft between local tabs.
 async function getPrivate(path) {
   p.require(online, '离线版可以复制草稿到任意模型。');
-  const request = () => fetch('/api/v1' + path, {credentials: 'same-origin', cache: 'no-store'});
+  const headers = book.taskOwner ? {'X-CaiBao-Account': book.taskOwner} : {};
+  const request = () => fetch('/api/v1' + path, {credentials: 'same-origin', cache: 'no-store', headers});
   let response = await request();
   if (response.status === 401) {
     const refresh = await fetch('/api/v1/auth/refresh', {method: 'POST', credentials: 'same-origin'});
     if (refresh.ok) response = await request();
   }
+  const owner = response.headers.get('X-CaiBao-Account');
+  p.require(response.status !== 409 && (!response.ok || !book.taskOwner || owner === book.taskOwner),
+    '彩宝账号已切换，请使用导入任务时的账号。');
   if (!response.ok) throw new Error(response.status === 401
     ? '请在同一浏览器登录彩宝，再选择任务。' : '未能读取彩宝任务，请稍后重试。');
-  return response.json();
+  p.require(/^[0-9a-f]{64}$/.test(owner), '无法核对彩宝账号，请更新服务后重试。');
+  return {owner, value: await response.json()};
 }
 
 function selectTask(runId = '') {
   perform(async () => {
-    const rows = await getPrivate('/companion/handoffs' + (runId ? '?run_id=' + encodeURIComponent(runId) : ''));
+    const {owner, value: rows} = await getPrivate('/companion/handoffs' + (runId ? '?run_id=' + encodeURIComponent(runId) : ''));
     p.require(rows.length, '没有可用的任务记录。请确认当前登录账号和会话状态。');
     const select = el('select');
     select.setAttribute('aria-label', '彩宝的任务记录');
@@ -565,6 +571,7 @@ function selectTask(runId = '') {
     const add = () => {
       const value = [book.privateNotes, draft.value.trim()].filter(Boolean).join('\n\n');
       p.string(value, 6000, '工作笔记', true);
+      book.taskOwner = owner;
       book.privateNotes = value; $('notes').value = value;
       mark(); renderNext(); modal.close();
     };
@@ -603,10 +610,10 @@ $('to-companion').onclick = () => {
     if (data?.type === 'ready' && !sent) {
       sent = true;
       try {
-        const me = await getPrivate('/auth/me');
+        const {owner} = await getPrivate('/auth/me');
         if (current !== bridge) return;
-        if (!me.user_id || me.user_id !== data.user) throw new Error('彩宝账号已切换，请确认当前账号。');
-        channel.postMessage({type: 'draft', user: me.user_id, text});
+        if (owner !== data.owner) throw new Error('彩宝账号已切换，请确认当前账号。');
+        channel.postMessage({type: 'draft', owner, text});
       } catch (error) {
         if (current === bridge) {closeBridge(); notify(error.message, true);}
       }

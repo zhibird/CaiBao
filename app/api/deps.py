@@ -1,9 +1,13 @@
-from fastapi import Depends, Header, HTTPException, Request, status
+import hashlib
+import json
+
+from fastapi import Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings, reload_settings
 from app.core.exceptions import DomainValidationError
 from app.db.session import get_db_session
+from app.models.user import User
 from app.services.agent_app_service import AgentAppService
 from app.services.agent_service import AgentService
 from app.services.action_chat_service import ActionChatService
@@ -86,9 +90,27 @@ def require_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
 
 
-def require_current_active_user(current_user=Depends(require_current_user)):
+ACCOUNT_HEADER = "X-CaiBao-Account"
+
+
+def _account_marker(user: User) -> str:
+    """Bind stale tabs to a workspace. This public marker never grants access."""
+    key = [user.team_id, user.user_id, user.created_at.isoformat()]
+    return hashlib.sha256(json.dumps(key, ensure_ascii=True).encode("ascii")).hexdigest()
+
+
+def mark_account(response: Response, user: User) -> None:
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers[ACCOUNT_HEADER] = _account_marker(user)
+
+
+def require_current_active_user(request: Request, current_user=Depends(require_current_user)):
     if not current_user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is inactive.")
+    expected = request.headers.get(ACCOUNT_HEADER)
+    if expected is not None and expected != _account_marker(current_user):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="彩宝账号已切换。请返回原账号或重新打开页面。")
     return current_user
 
 

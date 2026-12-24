@@ -70,7 +70,9 @@ function renderPresence() {
   $('pet-bubble').textContent = visible.label;
 }
 async function api(path, options = {}, retry = true) {
-  const response = await fetch(`/api/v1${path}`, {credentials:'same-origin', ...options, headers:{'Content-Type':'application/json', ...options.headers}});
+  const headers = {'Content-Type':'application/json', ...options.headers};
+  if (account?.accountMarker && !path.startsWith('/auth/')) headers['X-CaiBao-Account'] = account.accountMarker;
+  const response = await fetch(`/api/v1${path}`, {credentials:'same-origin', ...options, headers});
   if (response.status === 401 && retry && !path.startsWith('/auth/')) {
     const refresh = await fetch('/api/v1/auth/refresh', {method:'POST', credentials:'same-origin'});
     if (refresh.ok) return api(path, options, false);
@@ -80,7 +82,12 @@ async function api(path, options = {}, retry = true) {
     const error = new Error(typeof data.detail === 'string' ? data.detail : `请求没有完成 (${response.status})`);
     error.status = response.status; throw error;
   }
-  return response.status === 204 ? null : response.json();
+  if (response.status === 204) return null;
+  const value = await response.json();
+  if (['/auth/me', '/auth/login', '/auth/register'].includes(path)) {
+    value.accountMarker = response.headers.get('X-CaiBao-Account');
+  }
+  return value;
 }
 function message(role, text = '', metadata = {}) {
   $('welcome')?.remove();
@@ -102,7 +109,7 @@ function connection(text, online) {
 }
 function showAuth() {voiceInput.cancel('account'); if (!$('auth-dialog').open) $('auth-dialog').showModal();}
 async function signedIn(user) {
-  const switched = account?.user_id !== user.user_id;
+  const switched = account?.user_id !== user.user_id || account?.accountMarker !== user.accountMarker;
   if (switched) {
     voiceInput.cancel('account'); $('message').value = '';
     identityGeneration++; resetMemoryNotebook();
@@ -167,7 +174,7 @@ function receiveDeliveryDraft(user) {
   const generation = identityGeneration;
   const expire = setTimeout(() => channel.close(), 30000);
   channel.onmessage = ({data}) => {
-    if (data?.type !== 'draft' || data.user !== user.user_id) return;
+    if (data?.type !== 'draft' || !user.accountMarker || data.owner !== user.accountMarker) return;
     const ready = generation === identityGeneration && account?.user_id === user.user_id
       && typeof data.text === 'string' && data.text.trim() && data.text.length <= 4000
       && !busy && !pendingApproval && !voiceState.active && !$('message').value;
@@ -180,7 +187,7 @@ function receiveDeliveryDraft(user) {
     channel.postMessage({type:ready ? 'received' : 'blocked'});
     clearTimeout(expire); channel.close();
   };
-  channel.postMessage({type:'ready',user:user.user_id});
+  channel.postMessage({type:'ready',owner:user.accountMarker});
 }
 async function ensureConversation() {
   if (!conversationId && !conversationPromise) {
@@ -713,5 +720,9 @@ window.addEventListener('pageshow',event => {if (event.persisted && controller) 
 window.addEventListener('online',() => {if (['unknown','reconnecting'].includes(controller?.state.phase)) void controller.retry();});
 (async () => {
   try {let user; try {user = await api('/auth/me');} catch (error) {if (error.status !== 401) throw error; await api('/auth/refresh',{method:'POST'}); user = await api('/auth/me');} await signedIn(user);}
-  catch (error) {connection(error.status === 401 ? '未登录 · 可以先摸摸彩宝' : '连接失败 · 请检查本地服务',false); if (error.status !== 401) toast(error.message);}
+  catch (error) {
+    connection(error.status === 401 ? '未登录 · 可以先摸摸彩宝' : '连接失败 · 请检查本地服务',false);
+    if (error.status !== 401) toast(error.message);
+    else if (/^#delivery=[0-9a-f-]{36}$/.test(location.hash)) showAuth();
+  }
 })();
