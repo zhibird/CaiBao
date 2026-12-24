@@ -85,12 +85,16 @@ jobs:
           export CAIBAO_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
           node tests/e2e/delivery.mjs
           node tests/e2e/delivery-live.mjs
+          python scripts/build_demo.py
+          node tests/e2e/delivery-demo.mjs build/彩宝交付体验.zip
       - name: Build the portable HTML
         run: python scripts/build_delivery.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: CaiBao-Delivery
-          path: build/彩宝交付本.html
+          path: |
+            build/彩宝交付本.html
+            build/彩宝交付体验.zip
           if-no-files-found: error
 
   postgres:
