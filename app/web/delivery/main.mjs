@@ -59,6 +59,7 @@ modal.addEventListener('cancel', event => { if (busy) event.preventDefault(); })
 function mark(changed = true) {
   dirty = changed;
   $('dirty').hidden = !dirty;
+  if (online) window.chrome?.webview?.postMessage(dirty ? 'unsaved' : 'saved');
 }
 window.addEventListener('beforeunload', event => {
   if (dirty || busy) { event.preventDefault(); event.returnValue = true; }

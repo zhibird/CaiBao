@@ -9,7 +9,14 @@ import {CompanionVoice} from './companion-voice.mjs';
 const $ = id => document.getElementById(id);
 const desktop = new URLSearchParams(location.search).get('desktop') === '1'
   || typeof window.webkit?.messageHandlers?.caibao?.postMessage === 'function';
-const native = (action, extra = {}) => window.webkit?.messageHandlers?.caibao?.postMessage({action, ...extra});
+const windowsHost = desktop && new URLSearchParams(location.search).get('platform') === 'windows'
+  && typeof window.chrome?.webview?.postMessage === 'function';
+function native(action, extra = {}) {
+  if (!windowsHost) return window.webkit?.messageHandlers?.caibao?.postMessage({action, ...extra});
+  if (action === 'mode') window.chrome.webview.postMessage(extra.compact ? 'collapse' : 'expand');
+  else if (action === 'openDelivery') window.chrome.webview.postMessage(extra.run_id ? 'delivery:' + extra.run_id : 'delivery');
+  else if (['drag','hide','quit'].includes(action)) window.chrome.webview.postMessage(action);
+}
 let state = initialState(), account = null, conversationId = null, currentRun = null;
 let runtimeProfile = null, backends = [];
 let busy = false, pendingApproval = false, registering = false, toastTimer;
@@ -31,6 +38,11 @@ $('voice').checked = preferences.voice === true;
 $('memory').checked = preferences.memory !== false;
 $('mode').value = preferences.mode === 'chat' ? 'chat' : 'agent';
 if (desktop) document.body.classList.add('desktop', 'compact');
+if (windowsHost) {
+  document.body.classList.add('windows');
+  $('native-hide').title = '隐藏到通知区';
+  $('native-quit').title = '退出彩宝';
+}
 function savePreferences() {
   localStorage.setItem('caibao.companion.preferences', JSON.stringify({voice: $('voice').checked, memory: $('memory').checked, mode: $('mode').value}));
 }
@@ -594,6 +606,7 @@ function applyCompact(value) {
 function compact(value) {voiceInput.cancel('compact'); applyCompact(value); native('mode',{compact:value});}
 $('native-hide').onclick = () => {voiceInput.cancel('hidden'); stopSpeech(); native('hide');};
 $('native-quit').onclick = () => {voiceInput.cancel('quit'); stopSpeech(); native('quit');};
+$('native-delivery').onclick = () => {voiceInput.cancel('navigation'); native('openDelivery');};
 $('compact-open').onclick = () => compact(false); $('collapse').onclick = () => compact(true);
 window.addEventListener('caibao-native-mode', event => {voiceInput.cancel('compact'); applyCompact(Boolean(event.detail.compact));});
 window.addEventListener('caibao-native-ready', event => {
@@ -687,6 +700,10 @@ $('voice-continue').onclick = () => voiceInput.allowBrowser(voiceState.turnId);
 $('voice-cancel').onclick = () => voiceInput.cancel();
 $('voice-insert').onclick = () => voiceInput.insertTranscript();
 $('voice-privacy').textContent = desktop ? '设备端识别 · 不上云 · 确认文字后发送' : '语音先形成草稿 · 浏览器处理方式见使用说明';
+if (windowsHost) {
+  $('mic').hidden = true;
+  $('voice-privacy').textContent = '按 Win + H 可用系统听写，确认草稿后再发送。';
+}
 renderVoice(voiceInput.state);
 document.addEventListener('click',event => {if (event.target.closest?.('a[href]')) voiceInput.cancel('navigation');},true);
 document.addEventListener('visibilitychange',() => {if (document.hidden) voiceInput.cancel('hidden');});

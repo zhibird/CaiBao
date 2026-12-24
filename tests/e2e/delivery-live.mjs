@@ -12,8 +12,8 @@ const {chromium} = createRequire(import.meta.url)('playwright');
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'caibao-live-'));
 const db = 'sqlite:///' + path.join(tmp,'app.db').split(path.sep).join('/');
 const python = process.env.CAIBAO_TEST_PYTHON || 'python';
-const server = spawn(python, ['scripts/run_local.py', '--port', '0'], {
-  windowsHide:true, env:{
+const server = spawn(python, ['-X', 'utf8', '-B', 'scripts/run_local.py', '--port', '0'], {
+  cwd:process.env.CAIBAO_TEST_ROOT || process.cwd(), windowsHide:true, env:{
     ...process.env, APP_ENV:'test', PYTHONUTF8:'1', DATABASE_URL:db, DB_LEGACY_INIT_ENABLED:'true',
     CONFIG_TOML_PATH:path.join(tmp, 'no-settings.toml'), CAIBAO_LOCAL_ROOT:tmp,
     UPLOAD_ROOT_DIR:path.join(tmp, 'uploads'), MEMORY_ROOT_DIR:path.join(tmp, 'memory'),
