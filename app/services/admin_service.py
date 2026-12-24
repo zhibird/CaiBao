@@ -12,10 +12,9 @@ from app.models.chunk_embedding import ChunkEmbedding
 from app.models.conversation import Conversation
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
-from app.models.embedding_model_config import EmbeddingModelConfig
-from app.models.llm_model_config import LLMModelConfig
 from app.models.team import Team
 from app.models.user import User
+from app.services.workspace_cleanup import delete_workspace_rows
 from app.schemas.admin import (
     AdminConversationItem,
     AdminDashboardResponse,
@@ -147,31 +146,7 @@ class AdminService:
         if team is None:
             raise EntityNotFoundError(f"Team '{team_id}' not found.")
 
-        document_ids_stmt = select(Document.document_id).where(Document.team_id == team_id)
-        document_ids = list(self.db.scalars(document_ids_stmt).all())
-
-        if document_ids:
-            self.db.execute(
-                delete(ChunkEmbedding).where(
-                    ChunkEmbedding.team_id == team_id,
-                    ChunkEmbedding.document_id.in_(document_ids),
-                )
-            )
-            self.db.execute(
-                delete(DocumentChunk).where(
-                    DocumentChunk.team_id == team_id,
-                    DocumentChunk.document_id.in_(document_ids),
-                )
-            )
-
-        self.db.execute(delete(Document).where(Document.team_id == team_id))
-        self.db.execute(delete(ChatHistory).where(ChatHistory.team_id == team_id))
-        self.db.execute(delete(Conversation).where(Conversation.team_id == team_id))
-        self.db.execute(delete(LLMModelConfig).where(LLMModelConfig.team_id == team_id))
-        self.db.execute(delete(EmbeddingModelConfig).where(EmbeddingModelConfig.team_id == team_id))
-        self.db.execute(delete(User).where(User.team_id == team_id))
-        self.db.execute(delete(Team).where(Team.team_id == team_id))
-        self.db.commit()
+        delete_workspace_rows(self.db, team_id=team_id)
 
     def list_users(self, team_id: str | None = None, limit: int = 300) -> list[AdminUserItem]:
         stmt = select(User).order_by(User.created_at.desc())
@@ -256,63 +231,7 @@ class AdminService:
         if user is None:
             raise EntityNotFoundError(f"User '{user_id}' not found.")
 
-        conversation_ids_stmt = select(Conversation.conversation_id).where(
-            Conversation.team_id == user.team_id,
-            Conversation.user_id == user.user_id,
-        )
-        conversation_ids = list(self.db.scalars(conversation_ids_stmt).all())
-        if conversation_ids:
-            document_ids_stmt = select(Document.document_id).where(
-                Document.team_id == user.team_id,
-                Document.conversation_id.in_(conversation_ids),
-            )
-            document_ids = list(self.db.scalars(document_ids_stmt).all())
-            if document_ids:
-                self.db.execute(
-                    delete(ChunkEmbedding).where(
-                        ChunkEmbedding.team_id == user.team_id,
-                        ChunkEmbedding.document_id.in_(document_ids),
-                    )
-                )
-                self.db.execute(
-                    delete(DocumentChunk).where(
-                        DocumentChunk.team_id == user.team_id,
-                        DocumentChunk.document_id.in_(document_ids),
-                    )
-                )
-                self.db.execute(
-                    delete(Document).where(
-                        Document.team_id == user.team_id,
-                        Document.conversation_id.in_(conversation_ids),
-                    )
-                )
-
-        self.db.execute(
-            delete(ChatHistory).where(
-                ChatHistory.team_id == user.team_id,
-                ChatHistory.user_id == user.user_id,
-            )
-        )
-        self.db.execute(
-            delete(Conversation).where(
-                Conversation.team_id == user.team_id,
-                Conversation.user_id == user.user_id,
-            )
-        )
-        self.db.execute(
-            delete(LLMModelConfig).where(
-                LLMModelConfig.team_id == user.team_id,
-                LLMModelConfig.user_id == user.user_id,
-            )
-        )
-        self.db.execute(
-            delete(EmbeddingModelConfig).where(
-                EmbeddingModelConfig.team_id == user.team_id,
-                EmbeddingModelConfig.user_id == user.user_id,
-            )
-        )
-        self.db.execute(delete(User).where(User.user_id == user.user_id))
-        self.db.commit()
+        delete_workspace_rows(self.db, team_id=user.team_id, user_id=user.user_id)
 
     def list_conversations(
         self,

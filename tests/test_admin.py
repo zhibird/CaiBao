@@ -1,6 +1,16 @@
 from uuid import uuid4
 
-from tests.auth_helpers import register_workspace_user
+from sqlalchemy import select
+
+from app.db.session import SessionLocal
+from app.models.agent_run import AgentRun
+from app.models.agent_run_event import AgentRunEvent
+from app.models.auth_refresh_session import AuthRefreshSession
+from app.models.document import Document
+from app.models.incident import Incident
+from app.models.project_space import ProjectSpace
+from app.models.user import User
+from tests.auth_helpers import register_workspace_user, register_workspace_user_in_team
 
 
 def _admin_headers() -> dict[str, str]:
@@ -134,3 +144,42 @@ def test_admin_cannot_delete_configured_admin_account(client) -> None:
         headers=_admin_headers(),
     )
     assert delete_admin_team.status_code == 400
+
+
+def test_workspace_delete_cleans_private_history_and_sessions_but_preserves_peer(client):
+    team, user, conv, doc = _create_team_user_conversation_with_doc(client, uuid4().hex[:8])
+    run_id = str(uuid4())
+    with SessionLocal() as db:
+        db.add(AgentRun(run_id=run_id, team_id=team, user_id=user, conversation_id=conv,
+                        task="pending", status="running"))
+        db.flush()
+        db.add(AgentRunEvent(run_id=run_id, event="run.started"))
+        db.commit()
+    endpoint = f"/api/v1/admin/users/{user}"
+    assert client.delete(endpoint, headers=_admin_headers()).status_code == 400
+    with SessionLocal() as db:
+        assert db.get(Document, doc) is not None
+        db.get(AgentRun, run_id).status = "completed"
+        db.commit()
+    _, peer = register_workspace_user_in_team(client, team_id=team, prefix="peer", display_name="Peer")
+    peer_space = client.post("/api/v1/conversations", json={"title": "Peer"}).json()["space_id"]
+    with SessionLocal() as db:
+        assert db.scalar(select(AuthRefreshSession).where(AuthRefreshSession.user_id == user))
+        db.add(Incident(incident_id=str(uuid4()), team_id=team, created_by_user_id=peer, title="Shared"))
+        db.commit()
+    assert client.delete(endpoint, headers=_admin_headers()).status_code == 204
+    with SessionLocal() as db:
+        assert db.get(Document, doc) is None
+        assert db.get(User, user) is None
+        assert db.get(AgentRun, run_id) is None
+        assert db.scalar(select(AgentRunEvent).where(AgentRunEvent.run_id == run_id)) is None
+        assert db.scalar(select(AuthRefreshSession).where(AuthRefreshSession.user_id == user)) is None
+        assert db.scalar(select(ProjectSpace).where(ProjectSpace.owner_user_id == user)) is None
+        assert db.scalar(select(AuthRefreshSession).where(AuthRefreshSession.user_id == peer))
+        assert db.get(ProjectSpace, peer_space).owner_user_id == peer
+    assert client.delete(f"/api/v1/admin/users/{peer}", headers=_admin_headers()).status_code == 400
+    assert client.delete(f"/api/v1/admin/teams/{team}", headers=_admin_headers()).status_code == 204
+    with SessionLocal() as db:
+        assert db.get(User, peer) is None
+        assert db.get(ProjectSpace, peer_space) is None
+        assert db.scalar(select(Incident).where(Incident.team_id == team)) is None
