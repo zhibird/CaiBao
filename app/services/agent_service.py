@@ -27,6 +27,7 @@ from app.schemas.agent import (
     AgentToolCall,
 )
 from app.schemas.chat import ChatAskRequest, ChatSource
+from app.schemas.task_plan import AgentTaskPlan
 from app.core.config import get_settings
 from app.events.event_bus import EventBus
 from app.events.lifecycle import (
@@ -612,14 +613,18 @@ class AgentService:
 
     def get_run(self, *, run_id: str, team_id: str, user_id: str) -> AgentRunResponse:
         run = self._ensure_run_access(run_id=run_id, team_id=team_id, user_id=user_id)
-        steps = self._load_steps(run.run_id)
+        return self._run_response(run, self._load_steps(run.run_id))
+
+    def _run_response(self, run: AgentRun, steps: list[AgentStep]) -> AgentRunResponse:
+        # Both callers have just refreshed the authorized row. Read the plan
+        # from that same snapshot, alongside status, identity and receipt.
         return AgentRunResponse(
             run_id=run.run_id, team_id=run.team_id, user_id=run.user_id,
             client_request_id=run.client_request_id, approval_token=self._approval_token(run),
             execution_identity=self._safe_json_dict(run.execution_identity_json) if run.execution_identity_json else None,
             context_snapshot=self._safe_json_dict(run.context_snapshot_json) if run.context_snapshot_json else None,
             execution_receipt=self._load_execution_receipt(run),
-            task_plan=TaskPlanService(self.db).load(run),
+            task_plan=AgentTaskPlan.from_snapshot(run.task_plan_json),
             conversation_id=run.conversation_id, space_id=run.space_id,
             app_id=run.app_id, app_version=run.app_version,
             trigger_channel=run.trigger_channel, task=run.task,
@@ -654,8 +659,21 @@ class AgentService:
             query = query.where(AgentRun.trigger_channel == trigger_channel)
         if status is not None:
             query = query.where(AgentRun.status == status)
-        runs = self.db.scalars(query.order_by(AgentRun.created_at.desc(), AgentRun.run_id.desc()).limit(limit))
-        return [self.get_run(run_id=item.run_id, team_id=team_id, user_id=user_id) for item in runs]
+        runs = self.db.scalars(
+            query.order_by(AgentRun.created_at.desc(), AgentRun.run_id.desc())
+            .limit(limit).execution_options(populate_existing=True)
+        ).all()
+        if not runs:
+            return []
+        by_run: dict[str, list[AgentStep]] = {item.run_id: [] for item in runs}
+        steps = select(AgentStep).where(
+            AgentStep.run_id.in_(by_run.keys()),
+            AgentStep.team_id == team_id,
+            AgentStep.user_id == user_id,
+        ).order_by(AgentStep.run_id, AgentStep.step_index).execution_options(populate_existing=True)
+        for step in self.db.scalars(steps):
+            by_run[step.run_id].append(step)
+        return [self._run_response(item, by_run[item.run_id]) for item in runs]
 
     # ------------------------------------------------------------------
     # Core LLM tool loop (agent_auto)
