@@ -17,11 +17,11 @@
 
 ## 先试一次交付
 
-**[下载彩宝交付体验包 · 0.35.0](https://raw.githubusercontent.com/zhibird/CaiBao/760ecabbf24e4d93b3cfa7404654dddf7f6d5cf2/examples/CaiBao-Delivery-0.35.0.zip)**　解压后双击 `00-从这里开始.html`。全程离线，无需账号或安装 Python。
+**[下载彩宝交付体验包 · 0.35.0](https://raw.githubusercontent.com/zhibird/CaiBao/4d6d18883f1d3ff7895629c821fd5d4fccc0df89/examples/CaiBao-Delivery-0.35.0.zip)**　解压后双击 `00-从这里开始.html`。全程离线，无需账号或安装 Python。
 
 客户收到两份统计表，想加一列候补人数。哪个版本要改？哪些属于原范围？等换了模型，谁还记得客户后来又说“候补先不做”？
 
-彩宝把交付文件、逐项反馈和确认过的变更留在你的项目里。桌宠可以把一次实际任务的目标、计划与工具回执整理进私有笔记。再次开工时，选好参考版本，核对接力草稿，再交给你选择的模型。
+彩宝把交付清单、逐项反馈和确认过的变更留在你的项目里。桌宠可以把一次实际任务的目标、计划与工具回执整理进私有笔记。再次开工时，选好参考版本，勾选「只带已确认项」，再把核对过的草稿交给你选择的模型。
 
 <p align="center"><img src="./docs/media/delivery.png" alt="彩宝交付本整理青屿书店的两份 CSV 和验收要求" width="930"></p>
 
