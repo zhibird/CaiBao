@@ -17,6 +17,8 @@
 
 ## 先试一次交付
 
+**[下载彩宝交付体验包 · 0.35.0](https://raw.githubusercontent.com/zhibird/CaiBao/760ecabbf24e4d93b3cfa7404654dddf7f6d5cf2/examples/CaiBao-Delivery-0.35.0.zip)**　解压后双击 `00-从这里开始.html`。全程离线，无需账号或安装 Python。
+
 客户收到两份统计表，想加一列候补人数。哪个版本要改？哪些属于原范围？等换了模型，谁还记得客户后来又说“候补先不做”？
 
 彩宝把交付文件、逐项反馈和确认过的变更留在你的项目里。桌宠可以把一次实际任务的目标、计划与工具回执整理进私有笔记。再次开工时，选好参考版本，核对接力草稿，再交给你选择的模型。
@@ -25,12 +27,12 @@
 
 | 你想做什么 | 从这里开始 |
 | --- | --- |
-| 直接试用 | 在 [CaiBao CI](https://github.com/zhibird/CaiBao/actions/workflows/ci.yml) 选择包含 0.35 的成功构建，下载 `CaiBao-Delivery`。解压后打开 `彩宝交付本.html`，点「试用示例」 |
-| 演练客户加项 | 解压同一构建中的 `彩宝交付体验.zip`，从 `00-从这里开始.html` 进入书店案例 |
+| 体验客户验收 | 在体验包中打开 `客户验收单-含原件.html`，直接预览两张表，填写反馈 |
+| 整理自己的文件 | 打开 `彩宝交付本.html` 进入空白项目。已运行彩宝服务时，从工作台点「交付本」 |
 | 带到工作室复用 | 在「验收模板」里挑选网站、数据、设计或脚本清单，编辑后生成自带模板的专用交付本 |
 | 从源码生成 | 仓库根目录运行 `python scripts/build_delivery.py`，打开 `build/彩宝交付本.html`。只需 Python 3.11+ 标准库 |
 
-单文件交付本支持离线操作，双方都无需注册或提供模型密钥。**客户拿交付 ZIP，自己保管私有存档和文件原件。** [交付、变更与接力指南](docs/delivery.md)
+合计不超过 8 MB 的常见图片、CSV、文本和 PDF 可随单交付。其他文件可打成 ZIP，超过打包上限时另发原件。**客户拿验收单或交付 ZIP，自己保管私有存档和原件。** [交付、变更与接力指南](docs/delivery.md)
 
 ## 桌宠与工作台
 
@@ -83,7 +85,7 @@ flowchart LR
 
 ### Windows x64
 
-从同一构建中下载 `CaiBao-Windows-x64`，完整解压内层 ZIP。`CaiBao.exe` 使用 WebView2，右键通知区小猫可打开交付本和工作台。程序未签名，系统限制启动时可用 `Browser.cmd` 进入浏览器版，也可直接打开同目录的离线交付本。
+在 [CaiBao CI](https://github.com/zhibird/CaiBao/actions/workflows/ci.yml) 里选择包含 0.35 的成功构建，下载 `CaiBao-Windows-x64`，完整解压内层 ZIP。`CaiBao.exe` 使用 WebView2，右键通知区小猫可打开交付本和工作台。程序未签名，系统限制启动时可用 `Browser.cmd` 进入浏览器版，也可直接打开同目录的离线交付本。
 
 从源码启动浏览器版可以在 PowerShell 运行以下命令。
 
@@ -121,7 +123,7 @@ docker compose up --build -d
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-./scripts/run-local.sh
+./scripts/run-local.sh --open
 ```
 
 > 详见 [`LOCAL_DEV_RUNBOOK.md`](LOCAL_DEV_RUNBOOK.md)
