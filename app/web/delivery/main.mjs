@@ -29,7 +29,7 @@ const button = (label, action, type = 'outline') => {
 const when = date => new Date(date).toLocaleString('zh-CN', {hour12: false});
 const total = files => files.reduce((n, item) => n + item.bytes, 0);
 const changeLabels = {added: '新增', changed: '已变更', same: '沿用', removed: '已移除'};
-const online = ['https:', 'http:'].includes(location.protocol);
+const online = !$('studio-entry') && ['https:', 'http:'].includes(location.protocol);
 const modal = $('modal');
 const inputNames = ['project', 'sender', 'recipient', 'summary'];
 const activeDetails = () => book.draft ?? book.releases.at(-1).envelope.manifest;
@@ -187,12 +187,20 @@ $('sample').onclick = () => confirmReplace(() => perform(async () => {
 }));
 $('guide').onclick = () => dialog('怎样完成一次交付', [
   el('h3', '1　整理文件'), el('p', '填写项目和验收要求，选择交给对方的原件。也可以先试用示例。'),
-  el('h3', '2　分开保存'), el('p', '把 ZIP 给客户，私有存档留给自己。客户解压后打开 HTML，选择全部原件核对，再填反馈。若只交付验收单，另发原件。'),
+  el('h3', '2　分开保存'), el('p', '客户收到 ZIP 后，解压打开 HTML，选择全部原件核对，再填反馈。小文件也能直接生成含原件的单页，客户打开就能核对。私有存档留给自己。'),
   el('h3', '3　收回反馈'), el('p', '重新打开私有存档，导入客户回传的 JSON。新建下一版时，选择同名文件就能对照内容变化。'),
   el('p', '需要和客户商量额外工作时，在反馈下打开「变更与报价」。逐条确定范围，手填追加金额，预览后再发确认单。'),
   el('h3', '4　让下个模型接手'), el('p', '在接力草稿里写下一步，核对文字，再复制到你使用的模型。'),
   el('p', '文件和笔记只在本页处理。关页前保存私有存档，文件原件另行保留。指纹用于核对文件内容，反馈人身份需单独确认。', 'hint'),
-], [button('知道了', () => modal.close(), 'action')]);
+], [
+  ...(online ? [button('下载离线交付本', () => perform(async () => {
+    const source = await portableSource();
+    download(new Blob([source], {type:'text/html;charset=utf-8'}), '彩宝交付本.html');
+    modal.close();
+    notify('已请求下载空白离线版。当前项目请另外保存私有存档。');
+  }))] : []),
+  button('知道了', () => modal.close(), 'action'),
+]);
 
 async function portableSource() {
   if (!online) return blankPortable($('studio-shell').textContent, $('studio-entry').getAttribute('src'));
@@ -285,6 +293,10 @@ function updateSummary() {
   $('preview-to').textContent = data.recipient.trim() ? '致 ' + data.recipient : '';
   $('preview-to').hidden = !data.recipient.trim();
   $('preview-files').textContent = data.files.length;
+  $('format-hint').textContent = p.inlineEligible(data.files)
+    ? '可发送含原件的单页或完整 ZIP。客户无需登录。'
+    : total(data.files) > MAX_PACK_BYTES ? '可导出验收单，原件请单独发送。'
+      : '原件、文件清单和离线验收单。客户无需登录。';
   $('preview-checks').textContent = data.checks.filter(v => v.trim()).length;
   const version = book.releases.length + Number(!!book.draft);
   $('version-label').textContent = 'V' + version;
@@ -462,16 +474,17 @@ document.addEventListener('drop', event => {
   if (tab === 'edit' && book.draft && !modal.open) receiveFiles([...event.dataTransfer.files]);
 });
 
-async function exportRelease(row, includeFiles, originals = handles, candidate = null) {
+async function exportRelease(row, mode, originals = handles, candidate = null) {
   const {manifest, digest} = row.envelope;
   const name = `${slug(manifest.project)}-v${manifest.version}-${digest.slice(0, 8)}`;
-  notify(includeFiles ? '正在重新核对原件并打包…' : '正在制作验收单…');
-  const page = await reviewPage(row.envelope);
-  const artifact = includeFiles ? await deliveryZip(row.envelope, originals, page)
+  const zipped = mode === 'zip', inline = mode === 'inline';
+  notify(zipped || inline ? '正在重新核对原件并打包…' : '正在制作验收单…');
+  const page = await reviewPage(row.envelope, inline ? originals : null);
+  const artifact = zipped ? await deliveryZip(row.envelope, originals, page)
     : new Blob([page], {type: 'text/html;charset=utf-8'});
   // Do not lock a draft if a file cannot be read, or if the archive is already full.
   if (candidate) await parseBook(serializeBook(candidate));
-  download(artifact, name + (includeFiles ? '.zip' : '-验收单.html'));
+  download(artifact, name + (zipped ? '.zip' : inline ? '-含原件验收单.html' : '-验收单.html'));
   if (candidate) {
     book = candidate;
     selected = book.releases.length - 1;
@@ -479,8 +492,9 @@ async function exportRelease(row, includeFiles, originals = handles, candidate =
     renderEdit();
     go('review');
   }
-  const details = includeFiles
+  const details = zipped
     ? '把下载的 ZIP 发给客户，提醒对方先解压，再打开「01-验收单.html」核对全部原件。'
+    : inline ? '只需发送「含原件验收单.html」。客户用浏览器打开后即可核对、预览或保存随单原件。'
     : '验收单不含原件。把 HTML 和本版原件一起发给客户。';
   dialog(`第 ${manifest.version} 版已生成`, [
     el('p', details),
@@ -501,14 +515,19 @@ function preview(index) {
     const missing = m.files.some(file => !handles.has(file.name)
       || activeDetails().files.find(f => f.name === file.name)?.digest !== file.digest);
     const sizeOK = total(m.files) <= MAX_PACK_BYTES;
-    const actions = [button('仅导出验收单', () => perform(() => exportRelease(row, false, handles, candidate)))];
+    const actions = [button('仅导出验收单', () => perform(() => exportRelease(row, 'review', handles, candidate)))];
+    const canEmbed = p.inlineEligible(m.files);
     const note = candidate ? '导出会固定本版的文件与要求。之后可新建下一版。' : '再次下载的验收单仍对应原版清单。';
     if (sizeOK && !missing) {
+      if (canEmbed) actions.push(button('单页含原件', () =>
+        perform(() => exportRelease(row, 'inline', handles, candidate))));
       actions.push(button(`导出 ZIP · ${p.fileSize(total(m.files))} 原件`, () =>
-        perform(() => exportRelease(row, true, handles, candidate)), 'action'));
+        perform(() => exportRelease(row, 'zip', handles, candidate)), 'action'));
     } else if (sizeOK) {
       const pick = el('input');
       pick.type = 'file'; pick.multiple = true; pick.hidden = true;
+      let mode = 'zip';
+      const attach = choice => {mode = choice; pick.click();};
       pick.onchange = () => {
         const selectedFiles = [...pick.files];
         pick.value = '';
@@ -517,18 +536,21 @@ function preview(index) {
           const originals = new Map(selectedFiles.map(f => [f.name.normalize('NFC'), f]));
           p.require(originals.size === selectedFiles.length && originals.size === m.files.length,
             '请仅选中本版清单中的全部原件，文件名不能重复。');
-          await exportRelease(row, true, originals, candidate);
+          await exportRelease(row, mode, originals, candidate);
           if (row === book.releases.at(-1) && !book.draft) handles = originals;
         });
       };
-      actions.push(pick, button('重新选择原件并打包', () => pick.click(), 'action'));
+      actions.push(pick);
+      if (canEmbed) actions.push(button('选原件做单页', () => attach('inline')));
+      actions.push(button('重新选择原件并打包', () => attach('zip'), 'action'));
     }
     const content = [
       el('h3', m.project), el('p', [m.sender, m.recipient].filter(Boolean).join(' → ')),
       el('p', m.summary), el('h3', '交付文件'), ...m.files.map(item => fileRow(item)),
       el('h3', '验收要求'), list,
       el('p', note + (sizeOK ? '' : ' 原件合计超过 256 MB，请单独发送。')
-        + ' 包内包含所选文件的全部内容及原有元数据，请检查后再外发。', 'hint'),
+        + (canEmbed ? ' 单页含原件可免解压核对。' : '')
+        + ' 附带原件时会包含文件的全部内容及原有元数据，请检查后再外发。', 'hint'),
     ];
     dialog(`客户可见内容 · V${m.version}`, content, actions);
   });
@@ -828,15 +850,35 @@ async function getPrivate(path) {
   const owner = response.headers.get('X-CaiBao-Account');
   p.require(response.status !== 409 && (!response.ok || !book.taskOwner || owner === book.taskOwner),
     '彩宝账号已切换，请使用导入任务时的账号。');
-  if (!response.ok) throw new Error(response.status === 401
-    ? '请在同一浏览器登录彩宝，再选择任务。' : '未能读取彩宝任务，请稍后重试。');
+  if (response.status === 401) {
+    const error = new Error('请在同一浏览器登录彩宝，再选择任务。');
+    error.status = 401;
+    throw error;
+  }
+  if (!response.ok) throw new Error('未能读取彩宝任务，请稍后重试。');
   p.require(/^[0-9a-f]{64}$/.test(owner), '无法核对彩宝账号，请更新服务后重试。');
   return {owner, value: await response.json()};
 }
 
 function selectTask(runId = '') {
   perform(async () => {
-    const {owner, value: rows} = await getPrivate('/companion/handoffs' + (runId ? '?run_id=' + encodeURIComponent(runId) : ''));
+    let result;
+    try {
+      result = await getPrivate('/companion/handoffs' + (runId ? '?run_id=' + encodeURIComponent(runId) : ''));
+    } catch (error) {
+      if (error.status !== 401) throw error;
+      // A native shell and the default browser can have separate cookie jars.
+      // Preserve the requested run only in this closure, not in the login URL.
+      dialog('在这个浏览器里登录彩宝', [
+        el('p', '桌宠和浏览器的登录状态可能不同。请用原任务的账号登录，完成后回到这个窗口继续。'),
+        el('p', '当前项目会留在本页。登录时无需上传原件或私有存档。', 'hint'),
+      ], [
+        button('打开登录页 ↗', () => window.open('/companion#login','_blank','noopener')),
+        button('我已登录，继续', () => {modal.close(); selectTask(runId);}, 'action'),
+      ]);
+      return;
+    }
+    const {owner, value: rows} = result;
     p.require(rows.length, '没有可用的任务记录。请确认当前登录账号和会话状态。');
     const select = el('select');
     select.setAttribute('aria-label', '彩宝的任务记录');
@@ -880,7 +922,7 @@ $('to-companion').onclick = () => {
   const text = $('prompt').value;
   const current = {channel, timeout: setTimeout(() => {
     closeBridge(); notify('没有收到彩宝确认。请检查登录和弹窗设置，或复制草稿。', true);
-  }, 30000)};
+  }, 90000)};
   bridge = current;
   let sent = false;
   channel.onmessage = async ({data}) => {

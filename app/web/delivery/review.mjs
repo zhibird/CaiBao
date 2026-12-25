@@ -1,8 +1,10 @@
 import {createProtocol, protocol as p} from './protocol.mjs';
+import {packInline} from './archive.mjs';
+import {createInlineReview} from './inline-review.mjs';
 
 // Render only text nodes from the manifest. This function and createProtocol
 // travel with the recipient's HTML, without any dependency on a running service.
-async function mountReview(api) {
+async function mountReview(api, withAttachments) {
   const $ = id => document.getElementById(id);
   const node = (tag, text, className = '') => {
     const el = document.createElement(tag);
@@ -179,6 +181,24 @@ async function mountReview(api) {
     $('manual').hidden = true;
   });
   updateFiles(files);
+  if (withAttachments) {
+    $('pick').hidden = true;
+    $('verify-result').textContent = '正在核对随单原件…';
+    $('download').disabled = $('copy').disabled = true;
+    try {
+      const assets = withAttachments(api);
+      const entries = await assets.unpack(manifest.files,JSON.parse($('attachments').textContent));
+      assets.attach(entries,$('files'));
+      updateFiles(entries.map(() => 'match'));
+      $('verify-result').textContent = '随单原件与清单一致。请查看内容后逐项反馈。';
+    } catch {
+      updateFiles(manifest.files.map(() => 'changed'));
+      $('verify-result').textContent = '随单原件核对失败，请联系交付人重发。仍可提出修改意见。';
+      $('verify-result').classList.add('error');
+    } finally {
+      $('download').disabled = $('copy').disabled = false;
+    }
+  }
 }
 
 const css = `
@@ -201,19 +221,32 @@ input[type=radio]{accent-color:#125942;margin:0;width:16px;height:16px}input:dis
 textarea,input[type=text]{width:100%;border:1px solid #cddbd2;background:#fffeff;border-radius:9px;padding:10px 13px;font-size:15px;resize:vertical}
 textarea{display:block}label.note{display:block;font-size:14px;font-weight:600;margin:15px 0 7px}.actions{justify-content:flex-start;margin:16px 0 8px;flex-wrap:wrap}
 #status{font-size:14px;font-weight:600;white-space:pre-wrap}#manual{font:12px/1.4 monospace}footer details{margin-top:8px}
+.asset-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.asset-actions button{font-size:13px;padding:5px 11px}
+#files+#originals+#pick[hidden]+#verify-result{margin-top:12px}
+dialog{padding:24px;border:1px solid #d3e4d6;border-radius:16px;width:min(810px,calc(100% - 22px));color:inherit}
+dialog::backdrop{background:#072b2480}dialog h2{overflow-wrap:anywhere}#reader-info{font-size:14px;color:#547568}
+#reader-content{overflow:auto;max-height:58vh;margin:14px 0}#reader-content img{max-width:100%;height:auto;display:block;margin:auto}
+table{border-spacing:0;min-width:100%;text-align:left;font-size:14px}th,td{padding:9px 14px;white-space:pre-wrap;min-width:80px;overflow-wrap:anywhere;border-bottom:1px solid #e2ebe4}
+th{background:#ecf6ee;position:sticky;top:0}pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
 :focus-visible{outline:3px solid #79bcaa;outline-offset:3px}
 @media(max-width:760px){main,#loading{margin:0;border:0;border-radius:0;padding:22px}h1{font-size:27px}.choices{gap:12px}}
 @media print{body,:root{background:white}main{margin:0;padding:0;border:0;max-width:none}button,#status,#manual,#verify-result,.actions{display:none}li,fieldset{break-inside:avoid}textarea{field-sizing:content;overflow:visible}label:has(input[type=radio]:not(:checked)){display:none}}
 `;
 
-export async function reviewPage(envelope) {
+export async function reviewPage(envelope, originals = null) {
   await p.checkEnvelope(envelope);
+  const inline = originals ? await packInline(envelope, originals) : null;
+  const reader = inline ? `<dialog id="reader" aria-labelledby="reader-name">
+    <div class="line"><h2 id="reader-name"></h2><button id="close-reader">关闭</button></div>
+    <p id="reader-info" role="status"></p><div id="reader-content"></div>
+    <button id="save-reader" class="primary">保存原件</button></dialog>
+    <script type="application/json" id="attachments">${JSON.stringify(inline)}</script>` : '';
   // Raw-text <script> elements must not acquire an HTML end tag from data.
   const data = JSON.stringify(envelope).replaceAll('<', '\\u003c');
   return `<!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'; img-src blob:">
 <title>彩宝 · 交付验收单</title><style>${css}</style></head>
 <body>
 <p id="loading" role="status">正在核对清单。请用支持 JavaScript 的新版浏览器打开完整的 HTML 文件。</p>
@@ -237,7 +270,8 @@ export async function reviewPage(envelope) {
   <footer>彩宝交付本 · 离线验收<br>文件指纹用于比较内容是否一致。请另行核实发件人和反馈人身份。
   <details><summary>本版清单指纹 · SHA-256</summary><code id="fingerprint"></code></details></footer>
 </main>
+${reader}
 <script type="application/json" id="manifest">${data}</script>
-<script>'use strict';(${mountReview.toString()})((${createProtocol.toString()})());</script>
+<script>'use strict';(${mountReview.toString()})((${createProtocol.toString()})(),${inline ? createInlineReview.toString() : 'null'});</script>
 </body></html>`;
 }

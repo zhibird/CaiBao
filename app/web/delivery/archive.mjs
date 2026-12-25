@@ -51,6 +51,33 @@ function zipStore(entries) {
 
 export const MAX_PACK_BYTES = 256 * 1024 * 1024;
 
+async function verifiedOriginal(item, handles) {
+  const file = handles.get(item.name);
+  p.require(file && file.name.normalize('NFC') === item.name && file.size === item.bytes,
+    `请重新选择本版的原文件「${item.name}」。`);
+  await checkOriginal(file);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  p.require(bytes.length === item.bytes && await p.sha256(bytes) === item.digest,
+    `「${item.name}」的内容已变更。请重新添加文件或创建下一版。`);
+  return bytes;
+}
+
+export async function packInline(envelope, handles) {
+  await p.checkEnvelope(envelope);
+  const {files} = envelope.manifest;
+  p.require(p.inlineEligible(files), '单页附原件只支持合计 8 MB 内的文本、表格 CSV / TSV、图片和 PDF。');
+  const payload = [];
+  for (const file of files) {
+    const bytes = await verifiedOriginal(file, handles);
+    const blocks = [];
+    for (let i = 0; i < bytes.length; i += 8192) {
+      blocks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+    }
+    payload.push(btoa(blocks.join('')));
+  }
+  return payload;
+}
+
 export async function deliveryZip(envelope, handles, reviewPage) {
   await p.checkEnvelope(envelope);
   const {files} = envelope.manifest;
@@ -65,12 +92,7 @@ export async function deliveryZip(envelope, handles, reviewPage) {
       + '02-文件清单.json 是本次对外清单，供存档和独立核对。\r\n')},
   ];
   for (const item of files) {
-    const file = handles.get(item.name);
-    p.require(file && file.size === item.bytes, `请重新选择本版的原文件「${item.name}」。`);
-    await checkOriginal(file);
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    p.require(bytes.length === item.bytes && await p.sha256(bytes) === item.digest,
-      `「${item.name}」的内容已变更。请重新添加文件或创建下一版。`);
+    const bytes = await verifiedOriginal(item, handles);
     entries.push({name: '交付文件/' + item.name, bytes});
   }
   return zipStore(entries);

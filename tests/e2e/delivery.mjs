@@ -75,6 +75,45 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     z.extractall(sys.argv[2])
 `, zip, target]);
 
+  // Re-export the very same immutable version in one-file mode. A recipient
+  // sees the data and can save it byte-for-byte without providing attachments.
+  await maker.locator('#repeat').click();
+  const singleFile = await save(maker,maker.getByRole('button',{name:'单页含原件'}),'inline.html');
+  await maker.locator('#close').click();
+  const single = await browser.newPage({offline:true,viewport:{width:1000,height:960}});
+  inspect(single);
+  await single.goto(pathToFileURL(singleFile).href);
+  await single.locator('#verify-result.ok').waitFor();
+  assert.ok(await single.locator('#pick').isHidden());
+  const scoped = JSON.parse(originalJson).releases[0].envelope;
+  assert.equal(await single.locator('#fingerprint').textContent(),scoped.digest);
+  assert.equal(await single.locator('input[value=pass]:enabled').count(),2);
+  await single.getByRole('button',{name:'预览内容'}).first().click();
+  await single.locator('#reader-content tr').first().waitFor();
+  assert.equal(await single.locator('#reader-content tr').count(),4);
+  assert.equal(await single.locator('#reader-content td').first().innerText(),'A001');
+  for (const w of [320,390,1000]) await width(single,w);
+  await shot(single,'10-inline');
+  const savedCSV = await save(single,single.locator('#save-reader'),'original.csv');
+  assert.deepEqual(await fs.readFile(savedCSV),await fs.readFile(path.join(target,'交付文件','报名明细.csv')));
+  await single.locator('#close-reader').click();
+  await single.locator('#reviewer').fill('演示客户');
+  for (const choice of await single.locator('input[value=pass]').all()) await choice.check();
+  const approved = await save(single,single.locator('#download'),'approved.json');
+  const replyData = JSON.parse(await fs.readFile(approved,'utf8'));
+  assert.equal(replyData.manifestDigest, scoped.digest);
+  assert.deepEqual(replyData.files,['match','match']);
+  const raw = await fs.readFile(singleFile, 'utf8');
+  const changed = raw.replace(/(id="attachments">\[")([A-Za-z0-9+/])/u,
+    (_,prefix,ch)=>prefix+(ch === 'A' ? 'B' : 'A'));
+  assert.notEqual(raw,changed);
+  const corrupted = path.join(folder,'changed.html');
+  await fs.writeFile(corrupted,changed);
+  await single.goto(pathToFileURL(corrupted).href);
+  await single.locator('#verify-result.error').waitFor();
+  assert.equal(await single.locator('.asset-actions').count(),0);
+  assert.equal(await single.locator('input[value=pass]:enabled').count(),0);
+
   const customer = await browser.newPage({viewport:{width:1000,height:1060},offline:true});
   inspect(customer);
   await customer.goto(pathToFileURL(path.join(target,'01-验收单.html')).href);
@@ -231,6 +270,40 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   const cloned = await save(fresh, fresh.getByRole('button',{name:'生成专用交付本'}),'another.html');
   assert.doesNotMatch(await fs.readFile(cloned,'utf8'),/栖野工作室|作品集交付/);
   assert.ok(Math.abs((await fs.stat(cloned)).size - (await fs.stat(custom)).size) < 256);
+  // Self-contained studio copies keep their preset even when served from a
+  // local file preview or HTTP file server. They never request account data.
+  const hosted = await browser.newPage();
+  const requests = [];
+  const previewURL = 'http://127.0.0.1:34567/studio.html';
+  await hosted.route('**/*', route => {
+    requests.push(route.request().url());
+    if (route.request().url() !== previewURL) return route.abort();
+    return route.fulfill({path:custom,contentType:'text/html; charset=utf-8'});
+  });
+  await hosted.goto(previewURL);
+  assert.equal(await hosted.locator('#sender').inputValue(),'栖野工作室');
+  assert.ok(await hosted.locator('#connect').isHidden());
+  assert.deepEqual(requests,[previewURL]);
+  // Use an existing PNG frame from the checked-in icon. Active markup in a
+  // text attachment must remain plain text in the client preview.
+  const icon = await fs.readFile('app/web/favicon.ico');
+  const offset = icon.readUInt32LE(18);
+  const png = icon.subarray(offset,offset+icon.readUInt32LE(14));
+  await studio.locator('#close').click();
+  await studio.locator('#originals').setInputFiles([
+    {name:'彩宝.png',mimeType:'image/png',buffer:png},
+    {name:'说明.txt',mimeType:'text/plain',buffer:Buffer.from('<b>只应显示原文</b>')},
+  ]);
+  await studio.getByText('彩宝.png',{exact:true}).waitFor();
+  await studio.locator('#preview').click();
+  const mixed = await save(studio,studio.getByRole('button',{name:'单页含原件'}),'mixed.html');
+  await single.goto(pathToFileURL(mixed).href);
+  await single.getByRole('button',{name:'预览内容'}).first().click();
+  await single.waitForFunction(()=>document.querySelector('#reader-content img')?.naturalWidth===16);
+  await single.locator('#close-reader').click();
+  await single.getByRole('button',{name:'预览内容'}).last().click();
+  assert.equal(await single.locator('#reader-content pre').innerText(),'<b>只应显示原文</b>');
+  assert.equal(await single.locator('#reader-content b').count(),0);
   assert.deepEqual(faults,[]);
   console.log('OK: offline ZIP and feedback round trip, two versions, clean studio templates, zero HTTP requests');
 } catch (error) {

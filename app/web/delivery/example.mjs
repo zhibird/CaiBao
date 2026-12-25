@@ -10,7 +10,7 @@ export async function example() {
   ]);
   Object.assign(book.draft, {
     project: '青屿书店 · 阅读会报名统计', sender: '山间工作室', recipient: '青屿书店',
-    summary: '请用表格软件打开两份 CSV，对照报名明细核验场次和总人数。所有记录均为示例数据。',
+    summary: '请查看两份 CSV，对照报名明细核验场次和总人数。所有记录均为示例数据。',
     checks: ['报名明细含 3 条登记记录，按登记号区分。', '周六上午 3 人、周日下午 4 人，合计 7 人。'],
     files,
   });

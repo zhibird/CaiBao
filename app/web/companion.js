@@ -719,10 +719,12 @@ window.addEventListener('pagehide',() => {voiceInput.cancel('pagehide'); stopSpe
 window.addEventListener('pageshow',event => {if (event.persisted && controller) void controller.restore();});
 window.addEventListener('online',() => {if (['unknown','reconnecting'].includes(controller?.state.phase)) void controller.retry();});
 (async () => {
+  const requestedLogin = location.hash === '#login';
+  if (requestedLogin) history.replaceState(null, '', location.pathname + location.search);
   try {let user; try {user = await api('/auth/me');} catch (error) {if (error.status !== 401) throw error; await api('/auth/refresh',{method:'POST'}); user = await api('/auth/me');} await signedIn(user);}
   catch (error) {
     connection(error.status === 401 ? '未登录 · 可以先摸摸彩宝' : '连接失败 · 请检查本地服务',false);
     if (error.status !== 401) toast(error.message);
-    else if (/^#delivery=[0-9a-f-]{36}$/.test(location.hash)) showAuth();
+    else if (requestedLogin || /^#delivery=[0-9a-f-]{36}$/.test(location.hash)) showAuth();
   }
 })();

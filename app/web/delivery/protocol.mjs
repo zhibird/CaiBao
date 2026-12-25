@@ -2,6 +2,19 @@
 // The recipient never receives the private notebook or the code that reads it.
 export function createProtocol() {
   const MAX_FILES = 40, MAX_BYTES = 256 * 1024 * 1024, MAX_CHECKS = 16;
+  const MAX_INLINE_BYTES = 8 * 1024 * 1024;
+  const media = {
+    csv:'text/csv', tsv:'text/tab-separated-values', md:'text/plain', txt:'text/plain', json:'text/plain',
+    png:'image/png', webp:'image/webp', jpg:'image/jpeg', jpeg:'image/jpeg', pdf:'application/pdf',
+  };
+  function inlineType(name) {
+    const ext = name.includes('.') ? name.split('.').at(-1).toLowerCase() : '';
+    return Object.hasOwn(media,ext) ? media[ext] : '';
+  }
+  function inlineEligible(files) {
+    return files.length > 0 && files.every(file => inlineType(file.name)) &&
+      files.reduce((total,file) => total+file.bytes,0) <= MAX_INLINE_BYTES;
+  }
   const decisions = {open: '待确认', pass: '通过', revise: '需修改'};
   const labels = {missing: '待核对', match: '一致', changed: '内容不同'};
   const controls = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u;
@@ -14,7 +27,7 @@ export function createProtocol() {
       && Object.keys(item).length === names.length && names.every(key => Object.hasOwn(item, key)), message);
   }
   function string(value, limit, label, required = false) {
-    require(typeof value === 'string' && value.length <= limit && !controls.test(value)
+    require(typeof value === 'string' && value.length <= limit && !controls.test(value) && !/\p{Surrogate}/u.test(value)
       && (!required || value.trim()), `请检查${label}（最多 ${limit} 字）。`);
   }
   function timestamp(value) {
@@ -152,7 +165,7 @@ export function createProtocol() {
     return 'open';
   }
   return {
-    MAX_FILES, MAX_BYTES, MAX_CHECKS, decisions, labels,
+    MAX_FILES, MAX_BYTES, MAX_CHECKS, MAX_INLINE_BYTES, inlineType, inlineEligible, decisions, labels,
     require, fields, string, fileName, nameKey, fileSize, describe, compare, sha256,
     validateDetails, fingerprint, checkEnvelope, validateFeedback, verdict,
   };

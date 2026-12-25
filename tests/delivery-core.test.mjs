@@ -35,6 +35,7 @@ test('hashes the bytes not the filename, and verifies exact names, sizes and con
 });
 
 test('rejects invalid paths, alternate separators, Windows aliases and hidden files', async () => {
+  assert.throws(() => p.fileName('invalid\ud800.txt'), /文件名/);
   for (const name of ['../a', '..\\a', 'd:/a.txt', '.env', 'NUL.txt', 'con', 'a\u202eb', 'x／b', 'a.', 'x\nx']) {
     await assert.rejects(addFiles([], [file('x', name)]), /文件名/);
   }
