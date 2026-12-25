@@ -157,10 +157,14 @@
             <label>下一步<textarea id="next-step" rows="4" maxlength="1200" placeholder="接下来要完成什么？哪些决定已经确认？"></textarea></label>
             <div class="section-title"><label for="notes">工作笔记</label><button class="text server-only" id="connect">＋ 选彩宝任务</button></div>
             <textarea id="notes" rows="9" maxlength="6000" placeholder="可放上次工作的进度、已验证的结果和限制条件。"></textarea>
-            <p class="hint">笔记和下一步由各版本共用，导出的私有存档会保留它们。</p>
+            <p class="hint">笔记和下一步由各版本共用。完整草稿会带上笔记，请在复制前检查。</p>
           </div>
           <div class="sheet output">
             <div class="section-title"><h2>给下个模型</h2><span class="minor" id="length"></span></div>
+            <div id="scope-options" hidden>
+              <label><input type="checkbox" id="scope-only">只带已确认项</label>
+              <p class="minor" id="scope-hint" aria-live="polite"></p>
+            </div>
             <textarea id="prompt" rows="17" readonly aria-label="接力草稿预览"></textarea>
             <p id="truncated" class="hint" hidden>草稿达到长度上限，部分记录已省略。请精简笔记或对照原始反馈。</p>
             <div class="button-row"><button class="outline server-only" id="to-companion">放入彩宝输入框</button><button class="action" id="copy-prompt">复制草稿</button></div>

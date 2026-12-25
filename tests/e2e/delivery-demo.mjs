@@ -64,6 +64,15 @@ try {
   assert.match(task,/\[同意\] 两份表统一/);
   assert.match(task,/\[暂不做\] 增加「候补人数」/);
   assert.doesNotMatch(task,/158\.50|模拟回复/);
+  await demo.locator('#scope-only').check();
+  const minimal = await demo.locator('#prompt').inputValue();
+  assert.match(minimal,/两份表统一/);
+  assert.doesNotMatch(minimal,/青屿|山间工作室|陈老师|候补|示例内部笔记|158\.50|模拟回复/);
+  assert.ok(minimal.length < task.length);
+  console.log('Handoff UTF-16 length, full and confirmed:',task.length,minimal.length);
+  if (process.env.CAIBAO_QA_SCREENSHOT_DIR) {
+    await demo.screenshot({path:path.join(process.env.CAIBAO_QA_SCREENSHOT_DIR,'11-confirmed.png'),style:'#toast{display:none!important}',animations:'disabled'});
+  }
   const [branded] = await Promise.all([context.waitForEvent('page'),guide.getByText('试试专用版 ↗').click()]);
   await branded.locator('#checks textarea').first().waitFor();
   assert.equal(await branded.locator('#sender').inputValue(),'山间工作室');

@@ -212,6 +212,10 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   assert.doesNotMatch(task, /158\.50|双方确认后 2 个工作日交付|邮件编号 A72/);
   await returnPage.locator('#next-step').fill('确认候补名额后再修改');
   await shot(returnPage,'04-handoff');
+  await returnPage.locator('#scope-only').check();
+  const minimal = await returnPage.locator('#prompt').inputValue();
+  assert.match(minimal,/新增候补人数列/);
+  assert.doesNotMatch(minimal,/陈老师|统一两份表格|请加一列|邮件编号|示例内部笔记|\.csv/i);
   await returnPage.locator('#nav-review').click();
   await returnPage.locator('#revise').click();
   await returnPage.locator('#originals').setInputFiles([{name:'报名明细.csv',mimeType:'text/csv',buffer:bad}]);
@@ -223,6 +227,11 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   await returnPage.locator('#close').click();
   assert.equal(await returnPage.locator('#review-version').inputValue(),'1');
   assert.equal(await returnPage.locator('.reply').count(),0);
+  await returnPage.locator('#feedback-next').click();
+  assert.ok(await returnPage.locator('#scope-only').isChecked());
+  assert.equal(await returnPage.locator('#prompt').inputValue(),'');
+  assert.ok(await returnPage.locator('#copy-prompt').isDisabled());
+  await returnPage.locator('#nav-review').click();
   await returnPage.locator('#review-version').selectOption('0');
   assert.equal(await returnPage.locator('.reply').count(),1);
   await width(returnPage,390);

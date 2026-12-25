@@ -1,7 +1,7 @@
 import {protocol as p} from './protocol.mjs';
 import {
   MAX_BOOK_BYTES, newBook, addFiles, sealDraft, startRevision, diffFiles,
-  addFeedback, serializeBook, parseBook, briefText, handoffText,
+  addFeedback, serializeBook, parseBook, briefText, handoffText, confirmedHandoff,
 } from './book.mjs';
 import {reviewPage} from './review.mjs';
 import {deliveryZip, MAX_PACK_BYTES} from './archive.mjs';
@@ -156,6 +156,7 @@ function reset(nextBook, originals = new Map(), isDemo = false) {
   book = nextBook;
   handles = originals;
   demo = isDemo;
+  $('scope-only').checked = false;
   selected = book.releases.length - 1;
   contextIndex = selected + Number(!!book.draft);
   mark(isDemo);
@@ -323,7 +324,7 @@ function renderVersions() {
   $('review-count').textContent = count;
 }
 function go(target) {
-  if (target === 'next') {
+  if (target === 'next' && tab !== 'next') {
     contextIndex = tab === 'review' && selected >= 0 ? selected : book.releases.length - Number(!book.draft);
   }
   tab = target;
@@ -815,11 +816,21 @@ $('feedback-next').onclick = () => go('next');
 
 function renderNext() {
   versions($('brief-version'), contextIndex, true);
-  const text = handoffText(book, contextIndex);
+  $('scope-options').hidden = !book.changes?.length;
+  const minimal = $('scope-only').checked;
+  const scope = minimal ? confirmedHandoff(book,contextIndex) : null;
+  const text = minimal ? scope.text : handoffText(book, contextIndex);
+  if (bridge && $('prompt').value !== text) closeBridge();
+  $('scope-hint').textContent = scope?.reason || (minimal
+    ? `共 ${scope.count} 项。仅包含参考编号、同意的描述和下一步，请检查手写内容。`
+    : '勾选后省略项目名称、反馈原文、文件清单和工作笔记。');
+  $('copy-prompt').disabled = $('to-companion').disabled = !text;
   $('prompt').value = text;
+  $('prompt').placeholder = scope?.reason || '';
   $('length').textContent = text.length + ' / 4000';
   $('truncated').hidden = !text.endsWith('【内容有截断，请查看原始记录后再处理。】');
 }
+$('scope-only').onchange = renderNext;
 $('brief-version').onchange = () => {
   contextIndex = Number($('brief-version').value);
   renderVersions(); renderNext();
@@ -827,6 +838,7 @@ $('brief-version').onchange = () => {
 $('next-step').oninput = () => { book.next = $('next-step').value; mark(); renderNext(); };
 $('notes').oninput = () => { book.privateNotes = $('notes').value; mark(); renderNext(); };
 $('copy-prompt').onclick = async () => {
+  if (!$('prompt').value) return;
   try {
     await navigator.clipboard.writeText($('prompt').value);
     notify('已复制接力草稿。');
@@ -912,6 +924,7 @@ function closeBridge() {
   bridge = null;
 }
 $('to-companion').onclick = () => {
+  if (!$('prompt').value) return;
   if (!online || !window.BroadcastChannel || !crypto.randomUUID) {
     notify('当前环境不支持页面接力，请使用复制草稿。', true);
     return;

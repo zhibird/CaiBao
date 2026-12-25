@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {example} from '../app/web/delivery/example.mjs';
 import {
-  addFeedback, handoffText, parseBook, sealDraft, serializeBook, startRevision,
+  addFeedback, confirmedHandoff, handoffText, parseBook, sealDraft, serializeBook, startRevision,
 } from '../app/web/delivery/book.mjs';
 import {
   parseFee, yuan, totalFee, suggestChanges, withChanges, changeDocument, changePage, responseSummary,
@@ -99,6 +99,14 @@ test('only explicit decisions travel to the next model and they cannot survive a
   assert.match(prompt,/\[暂不做\] 新增图表/);
   assert.match(prompt,/\[待确认\] 展示形式/);
   assert.doesNotMatch(prompt,/85\.10|150\.00|邮件原件/);
+  const minimal = confirmedHandoff(restored,0);
+  assert.equal(minimal.count,1);
+  assert.match(minimal.text,/按场次列出候补人数/);
+  assert.doesNotMatch(minimal.text,/青屿|私有反馈人|示例内部笔记|csv|原话|新增图表|展示形式|85\.10|150\.00|邮件原件/);
+  const draft = startRevision(restored);
+  assert.match(confirmedHandoff(draft,1).text,/参考上一版 V1/);
+  assert.equal(confirmedHandoff(await sealDraft(draft),1).text,'');
+  assert.equal(confirmedHandoff(book,0).text,'');
   assert.deepEqual(await changeDocument(restored.releases[0], restored.changes[0]),doc);
   const price = structuredClone(restored);
   price.changes[0].items[0].fen++;
@@ -106,4 +114,17 @@ test('only explicit decisions travel to the next model and they cannot survive a
   const invalid = structuredClone(restored);
   invalid.changes[0].response.decisions[2] = 'agreed';
   await assert.rejects(parseBook(serializeBook(invalid)),/待澄清项/);
+});
+
+test('confirmed-only mode fails closed on long or unconfirmed scopes', async () => {
+  const {book,changes} = await scenario();
+  changes.items = Array.from({length:9},(_,i) => ({description:'修改 '+i+'a'.repeat(500),scope:'included',fen:0}));
+  const doc = await changeDocument(book.releases[0],changes);
+  changes.response = {docId:doc.id,source:'回函',decisions:changes.items.map(()=>'agreed')};
+  const result = confirmedHandoff(withChanges(book,changes),0);
+  assert.equal(result.text,'');
+  assert.equal(result.count,9);
+  assert.match(result.reason,/暂停接力/);
+  changes.response.decisions.fill('deferred');
+  assert.equal(confirmedHandoff(withChanges(book,changes),0).text,'');
 });
