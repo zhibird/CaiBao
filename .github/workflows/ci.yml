@@ -43,7 +43,22 @@ jobs:
       - name: Install application and adapter test dependencies
         run: python -m pip install -r requirements.txt -r qqbot_adapter/requirements.txt pytest-asyncio
       - name: Run all API, agent and QQ adapter tests
-        run: python -m pytest -q
+        run: python -m pytest -q --junitxml=.pytest_cache/junit.xml
+      - name: Identify failing tests on the commit
+        if: failure()
+        shell: python
+        run: |
+          import re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          # Leave tracebacks, captured output and parameter values in the job log.
+          report = Path(".pytest_cache/junit.xml")
+          if report.exists():
+              for case in ET.parse(report).iter("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      name = case.get("classname", "") + "." + case.get("name", "").split("[")[0]
+                      print("::error::Failed test " + re.sub(r"[^\w.]", "_", name))
 
   companion-state:
     name: Companion state, memory and SSE
@@ -83,6 +98,9 @@ jobs:
       - name: Exercise offline and local-service workflows
         run: |
           export CAIBAO_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          node tests/e2e/companion-plan.mjs
+          node tests/e2e/companion-receipt.mjs
+          node tests/e2e/companion-voice.mjs
           node tests/e2e/delivery.mjs
           node tests/e2e/delivery-live.mjs
           python scripts/build_demo.py

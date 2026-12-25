@@ -171,9 +171,13 @@ try {
       else if(scope==='pagehide') await p.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
       else await p.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
       await phase(p,'idle');
-      const preserved=await p.locator('#message').inputValue();
+      // Cancelling capture is synchronous. A successful logout clears the
+      // account's draft only after the server responds.
+      if (scope==='logout') await p.locator('#account-button').waitFor({state:'hidden'});
+      const preserved=['conversation','logout'].includes(scope)?'':'取消前草稿';
+      assert.equal(await p.locator('#message').inputValue(),preserved,scope+' draft after cancellation');
       await nativeEvent(p,'listening',{},old);await nativeEvent(p,'result',{text:'旧权限或旧回调不能写进新草稿'},old);
-      assert.equal(await p.locator('#message').inputValue(),preserved);
+      assert.equal(await p.locator('#message').inputValue(),preserved,scope+' draft after stale callback');
       assert.ok((await nativeCalls(p)).some(call=>call.action==='cancelListening'&&call.turn_id===old));
       assert.equal(taskWrites(f).length,0);
     } finally {await f.close();}
