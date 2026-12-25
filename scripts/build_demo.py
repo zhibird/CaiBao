@@ -23,7 +23,9 @@ def build(target: Path) -> None:
         folder = work / "彩宝交付体验"
         folder.mkdir()
         (folder / "彩宝交付本.html").write_text(portable_notebook(), encoding="utf-8", newline="\n")
-        shutil.copyfile(ROOT / "scripts/demo/index.html", folder / "00-从这里开始.html")
+        (folder / "00-从这里开始.html").write_text(
+            (ROOT / "scripts/demo/index.html").read_text("utf-8"), encoding="utf-8", newline="\n",
+        )
         subprocess.run(["node", str(ROOT / "scripts/demo/fixtures.mjs"), str(folder)], check=True)
         with zipfile.ZipFile(folder / "客户包.zip") as delivery:
             if delivery.testzip() or "01-验收单.html" not in delivery.namelist():
@@ -34,10 +36,13 @@ def build(target: Path) -> None:
                     raise ValueError(f"Invalid demo path: {name}")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(delivery.read(name))
-        with zipfile.ZipFile(work / "demo.zip", "w", zipfile.ZIP_DEFLATED) as demo:
-            for file in sorted(folder.rglob("*")):
+        with zipfile.ZipFile(work / "demo.zip", "w") as demo:
+            for file in sorted(folder.rglob("*"), key=lambda path: path.relative_to(work).as_posix()):
                 if file.is_file():
-                    demo.write(file, file.relative_to(work))
+                    entry = zipfile.ZipInfo(file.relative_to(work).as_posix(), (2026, 11, 14, 6, 0, 0))
+                    entry.create_system = 3
+                    entry.external_attr = 0o100644 << 16
+                    demo.writestr(entry, file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
         shutil.copyfile(work / "demo.zip",target)
 
 

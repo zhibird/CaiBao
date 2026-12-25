@@ -2,6 +2,7 @@
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {example} from '../../app/web/delivery/example.mjs';
+import {protocol as p} from '../../app/web/delivery/protocol.mjs';
 import {addFeedback, parseBook, sealDraft, serializeBook} from '../../app/web/delivery/book.mjs';
 import {reviewPage} from '../../app/web/delivery/review.mjs';
 import {deliveryZip} from '../../app/web/delivery/archive.mjs';
@@ -12,15 +13,22 @@ const root = process.argv[2];
 const studio = join(root, '工作室自用');
 await mkdir(studio);
 const {book, handles} = await example();
-const released = await sealDraft(book);
-const {envelope} = released.releases[0];
-const zip = await deliveryZip(envelope, handles, await reviewPage(envelope));
+// A stable edition of this fictional exercise can be reproduced on another
+// machine. Actual projects always use fresh IDs and the current timestamp.
+const sample = await sealDraft(book);
+const manifest = {...sample.releases[0].envelope.manifest,
+  id:'6fc99efb-46df-46a7-8c7d-42e201232eb5', issuedAt:'2026-11-14T03:00:00.000Z'};
+const envelope = {manifest,digest:await p.fingerprint(manifest)};
+const released = {...sample,releases:[{envelope,feedback:[]}]};
+const page = async files => (await reviewPage(envelope,files)).replaceAll('\r\n','\n');
+const zip = await deliveryZip(envelope, handles, await page());
+await writeFile(join(root,'客户验收单-含原件.html'), await page(handles));
 await writeFile(join(root,'客户包.zip'), new Uint8Array(await zip.arrayBuffer()));
 await writeFile(join(studio,'1-刚交付.caibao.json'), serializeBook(released));
 
 const reply = {
-  format:'caibao.feedback.v1', id:crypto.randomUUID(), manifestDigest:envelope.digest,
-  reviewer:'陈老师（示例）', at:new Date().toISOString(), files:['match','match'],
+  format:'caibao.feedback.v1', id:'11f641b4-b7d3-444c-bd0d-af6fcdd64907', manifestDigest:envelope.digest,
+  reviewer:'陈老师（示例）', at:'2026-11-14T05:40:00.000Z', files:['match','match'],
   results:[{decision:'pass',note:''},{decision:'revise',note:'请在场次汇总里加一列候补人数。'}],
   comment:'还请把两份表中场次字段的名称统一，方便后续对账。',
 };

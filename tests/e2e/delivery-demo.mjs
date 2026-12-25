@@ -51,6 +51,11 @@ try {
   if (process.env.CAIBAO_QA_SCREENSHOT_DIR) {
     await guide.screenshot({path:path.join(process.env.CAIBAO_QA_SCREENSHOT_DIR,'09-kit.png'),fullPage:true});
   }
+  const [single] = await Promise.all([context.waitForEvent('page'),guide.getByText('打开验收单 ↗').click()]);
+  await single.locator('#verify-result.ok').waitFor();
+  await single.getByRole('button',{name:'预览内容'}).last().click();
+  await single.locator('#reader-content td').first().waitFor();
+  assert.equal(await single.locator('#reader-content td').last().innerText(),'7');
   const [demo] = await Promise.all([context.waitForEvent('page'),guide.getByText('打开新窗口 ↗').click()]);
   await demo.locator('#book-file').setInputFiles(local('工作室自用','3-收到回复后.caibao.json'));
   await demo.getByText('同意 1/2 项 · 确认加项 ¥0.00',{exact:true}).waitFor();
